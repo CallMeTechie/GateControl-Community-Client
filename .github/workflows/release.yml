@@ -260,6 +260,32 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: node scripts/sign-update.js --product community --dist dist
 
+      # <asset>.sha256 for every release file, in sha256sum format
+      # ("<hex>  <name>\n", name without path, LF), as the Android and plugin
+      # releases publish theirs. After the last write of the files: the
+      # installer is renamed by sign-update.js, the ZIP is final after rcedit.
+      # Own directory, so the dist/*.zip glob below does not see them.
+      - name: SHA-256 files of the release assets
+        if: steps.check_tag.outputs.exists == 'false'
+        shell: bash
+        env:
+          INSTALLER: ${{ steps.sign.outputs.fileName }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          rm -rf dist/sha256 && mkdir dist/sha256
+          n=0
+          for f in "dist/$INSTALLER" dist/*.zip dist/update-manifest.json dist/update-manifest.json.sig; do
+            name="$(basename "$f")"
+            # Git Bash prints "<hex> *-" for stdin; only the hex is kept
+            hex="$(sha256sum < "$f" | cut -d' ' -f1)"
+            [[ "$hex" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no SHA-256 for $f"; exit 1; }
+            printf '%s  %s\n' "$hex" "$name" > "dist/sha256/$name.sha256"
+            cat "dist/sha256/$name.sha256"
+            n=$((n + 1))
+          done
+          [ "$n" -ge 4 ] || { echo "::error::expected at least 4 release files, got $n"; exit 1; }
+
       - name: Push version bump
         if: steps.check_tag.outputs.exists == 'false'
         shell: bash
@@ -292,4 +318,5 @@ jobs:
             dist/*.zip
             dist/update-manifest.json
             dist/update-manifest.json.sig
+            dist/sha256/*.sha256
           fail_on_unmatched_files: true
