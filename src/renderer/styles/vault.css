@@ -310,3 +310,29 @@ body.vq { background: var(--panel); }
 .vt-dialog-qr { width: min(92vw, 640px); }
 .vt-wqr-full { display: flex; justify-content: center; margin: 4px auto 12px; }
 .vt-wqr-full .vt-wqr-img { width: min(70vh, 520px, 80vw); height: min(70vh, 520px, 80vw); }
+/* API keys (type apikey): key avatar, expiry tags and notices, the form, „Schlüssel erneuert?“, notes turned into API keys */
+.vt-av-key svg { display: block; }
+.vt-row-tag { flex-shrink: 0; white-space: nowrap; }
+.vt-chip-special { display: inline-flex; align-items: center; gap: 6px; }
+.vt-note-acts { display: flex; flex-direction: column; gap: 4px; }
+.vt-note-acts .vt-form-acts { margin-top: 6px; }
+.vt-acts-left { justify-content: flex-start; }
+.vt-mono { font-family: var(--font-mono); }
+.vt-masked { -webkit-text-security: disc; }
+.vt-pw-multi { align-items: flex-start; }
+.vt-pw-multi textarea.inp { flex: 1; min-width: 0; resize: vertical; }
+.vt-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.vt-grid-v.is-warn { color: var(--warn); font-weight: 600; }
+.vt-grid-v.is-crit { color: var(--err); font-weight: 600; }
+.vt-chips-v { display: flex; flex-wrap: wrap; gap: 4px; }
+.vt-hint-warn { color: var(--warn); }
+.vt-tpls .vt-row:first-child { border-top: 0; }
+.vt-tpls .vt-row-sub { white-space: normal; }
+.vt-dialog-wide { width: 600px; }
+.vt-preview { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow: auto; }
+.vt-prow { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.vt-prow > input[type="checkbox"] { margin-top: 4px; accent-color: var(--acc); }
+.vt-map { flex: 1; min-width: 0; margin: 0; display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 12px; font-size: 13px; align-items: center; }
+.vt-map dt { color: var(--muted); font-weight: 600; }
+.vt-map dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.vt-preset { flex-wrap: wrap; }

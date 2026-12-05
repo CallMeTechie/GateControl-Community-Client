@@ -588,6 +588,9 @@ describe('page wiring', () => {
   });
 
   it('every vault.* key the views use exists in de and en', () => {
+    const APIKEY_PLURALS = ['vault.import.apikeys', 'vault.apikey.expiry.soon', 'vault.apikey.expiry.expired', 'vault.apikey.tag.soon', 'vault.apikey.in',
+      'vault.apikey.banner.expired', 'vault.apikey.banner.soon', 'vault.apikey.banner.soonAlso', 'vault.apikey.notes.banner', 'vault.apikey.notes.found',
+      'vault.apikey.notes.createN', 'vault.apikey.notes.go', 'vault.apikey.notes.done'];
     const flat = (o, pre = '', out = {}) => { for (const [k, v] of Object.entries(o)) { const key = pre ? `${pre}.${k}` : k; if (v && typeof v === 'object') flat(v, key, out); else out[key] = v; } return out; };
     const de = flat(JSON.parse(read('src', 'i18n', 'de.json')));
     const en = flat(JSON.parse(read('src', 'i18n', 'en.json')));
@@ -604,12 +607,19 @@ describe('page wiring', () => {
     for (const s of ['favorites', 'all']) keys.add(`vault.section.${s}`);
     for (const p of ['vault.head.entries', 'vault.head.vaults', 'vault.head.pending', 'vault.unreadable', 'vault.em.hours', 'vault.em.days', 'vault.import.found',
       'vault.import.logins', 'vault.import.totp', 'vault.import.notes', 'vault.import.cards', 'vault.import.dupes', 'vault.import.button', 'vault.import.done',
-      'vault.settings.autoLockAfter', 'vault.vaults.members']) { keys.add(`${p}.one`); keys.add(`${p}.other`); }
+      'vault.settings.autoLockAfter', 'vault.vaults.members', ...APIKEY_PLURALS]) { keys.add(`${p}.one`); keys.add(`${p}.other`); }
     for (const k of ['kbdEnter', 'kbdB', 'kbdT', 'kbdO', 'password', 'username', 'totp', 'url']) keys.add(`vault.quick.${k}`);
+    // API keys: templates, environments, reminder, quick choices, formats, labels — built at runtime
+    for (const p of VS.PRESETS) { keys.add(`vault.apikey.preset.${p}`); keys.add(`vault.apikey.presetHint.${p}`); for (const f of ['secret', 'keyId', 'envName']) keys.add(VS.apikeyLabel(f, p)); }
+    for (const e of VS.ENVIRONMENTS) keys.add(`vault.apikey.env.${e}`);
+    for (const n of VS.REMIND) keys.add(`vault.apikey.remind.${n}`);
+    for (const [q] of VS.EXPIRY_QUICK) keys.add(`vault.apikey.quick.${q}`);
+    for (const k of ['github-classic', 'github-fine', 'github-oauth', 'aws-key-id', 'aws-temp-key-id', 'stripe-live', 'stripe-test', 'gitlab-pat', 'slack-bot', 'slack-user', 'ssh-private', 'ssh-public', 'pem-private', 'pem']) keys.add(`vault.apikey.kind.${k}`);
+    for (const p of VS.PRESETS) for (const c of VS.presetCustom(p, (k) => k)) keys.add(c.name);
     // errorText table
     const state = read('src', 'renderer', 'vault-state.js');
     for (const m of state.matchAll(/'(vault\.(?:err|import|hello(?:\.reason)?)\.[A-Za-z]+)'/g)) keys.add(m[1]);
-    const plurals = new Set(['vault.head.entries', 'vault.head.vaults', 'vault.head.pending', 'vault.unreadable', 'vault.em.hours', 'vault.em.days', 'vault.import.found', 'vault.import.logins', 'vault.import.totp', 'vault.import.notes', 'vault.import.cards', 'vault.import.dupes', 'vault.import.button', 'vault.import.done', 'vault.settings.autoLockAfter', 'vault.vaults.members']);
+    const plurals = new Set(['vault.head.entries', 'vault.head.vaults', 'vault.head.pending', 'vault.unreadable', 'vault.em.hours', 'vault.em.days', 'vault.import.found', 'vault.import.logins', 'vault.import.totp', 'vault.import.notes', 'vault.import.cards', 'vault.import.dupes', 'vault.import.button', 'vault.import.done', 'vault.settings.autoLockAfter', 'vault.vaults.members', ...APIKEY_PLURALS]);
     assert.ok(keys.size > 200, `only ${keys.size} keys found`);
     for (const k of keys) {
       if (plurals.has(k)) continue;
@@ -654,5 +664,121 @@ describe('Wi-Fi shares (plugin 1.4.0)', () => {
     assert.deepEqual(Object.keys(de).sort(), Object.keys(en).sort());
     assert.match(de.warnWall, /Passwort/);
     assert.match(de.warnPortal, /alle angemeldeten Portal-Nutzer/);
+  });
+});
+
+describe('API keys (type apikey) and entries of a later version', () => {
+  const day = (iso) => { const [y, m, d] = iso.split('-').map(Number); return at(y, m, d, 12, 0); };
+  const key = (o = {}) => sum({ type: 'apikey', title: 'AWS Deploy', subtitle: 'AWS', username: '', hasPassword: false, hasSecret: true, service: 'AWS', environment: 'production', keyIdHint: 'AKIA…WXYZ', preset: 'aws', expires: null, remind: 14, ...o });
+
+  it('the seventh type: fields, labels by template, list line, search', () => {
+    assert.ok(VS.TYPES.includes('apikey'));
+    assert.deepEqual(VS.FIELDS.apikey.map((f) => f.key), ['service', 'environment', 'keyId', 'secret', 'envName', 'scopes', 'expires', 'created', 'rotated']);
+    assert.equal(VS.apikeyLabel('secret', 'aws'), 'vault.apikey.f.awsSecret');
+    assert.equal(VS.apikeyLabel('keyId', 'oauth'), 'vault.apikey.f.clientId');
+    assert.equal(VS.apikeyLabel('secret', 'generic'), 'vault.field.secret');
+    assert.equal(VS.presetOf({ fields: { preset: 'nope' } }), 'generic');
+    assert.equal(VS.entrySub(key(), t), 'AWS · vault.apikey.env.production · AKIA…WXYZ');
+    assert.equal(VS.entrySub(key({ service: '', environment: '', keyIdHint: '', envName: 'DEPLOY_TOKEN' }), t), 'DEPLOY_TOKEN');
+    assert.equal(VS.entrySub(sum(), t), 'marc · github.com');
+    assert.equal(VS.filterEntries([key({ envName: 'AWS_SECRET_ACCESS_KEY' })], { query: 'secret_access' }).length, 1, 'the variable name is searched');
+  });
+
+  it('detail rows: masked secret, chips, dates; a later version: every field masked under its own name', () => {
+    const rows = VS.detailRows({ data: { type: 'apikey', fields: { preset: 'aws', service: 'AWS', environment: 'production', keyId: 'id', secret: 's', scopes: 'a, b', expires: '2026-12-14', remind: '14' } } });
+    assert.deepEqual(rows.map((r) => [r.key, r.label]), [['service', 'vault.field.service'], ['environment', 'vault.field.environment'], ['keyId', 'vault.apikey.f.awsKeyId'], ['secret', 'vault.apikey.f.awsSecret'], ['scopes', 'vault.field.scopes'], ['expires', 'vault.field.expires']]);
+    const secret = rows.find((r) => r.key === 'secret');
+    assert.ok(secret.secret && secret.multiline && secret.copy === 'secret');
+    assert.ok(rows.find((r) => r.key === 'environment').env && !rows.find((r) => r.key === 'environment').copy);
+    const later = VS.detailRows({ data: { type: 'spaceship', fields: { warp: '9', crew: '3', empty: '' } } });
+    assert.deepEqual(later.map((r) => [r.key, r.label, r.rawLabel, r.secret]), [['crew', 'crew', true, true], ['warp', 'warp', true, true]]);
+    assert.equal(VS.isKnown('spaceship'), false);
+    assert.equal(VS.entrySub(sum({ type: 'spaceship', known: false }), t), 'vault.unknown.row');
+  });
+
+  it('a later version\'s entry is never saved here', () => {
+    const d = VS.draftFrom({ id: 'e'.repeat(20), vaultId: 'v'.repeat(20), data: { type: 'spaceship', title: 'Zukunft' } });
+    assert.equal(d.type, 'spaceship');
+    assert.equal(VS.draftError(d), 'vault.err.invalid');
+  });
+
+  it('quick search: Enter copies an API key\'s secret', () => {
+    assert.deepEqual(VS.quickCommand('password', key()), { kind: 'copy', field: 'secret' });
+    assert.equal(VS.quickCommand('password', key({ hasSecret: false })), null);
+  });
+
+  it('new draft by template, template switch, recognised formats', () => {
+    const tt = (k) => k;
+    const d = VS.emptyDraft('apikey', 'v'.repeat(20), { preset: 'ssh', today: '2026-12-05', custom: VS.presetCustom('ssh', tt) });
+    assert.deepEqual(d.fields, { preset: 'ssh', remind: '14', created: '2026-12-05' });
+    assert.deepEqual(d.custom, [{ name: 'vault.apikey.custom.passphrase', value: '', secret: true, tpl: true }]);
+    VS.applyPreset(d, 'aws', tt);
+    assert.deepEqual(d.custom.map((c) => c.name), ['vault.apikey.custom.region'], 'an empty suggestion makes way for the new one');
+    d.title = 'AWS';
+    assert.deepEqual(VS.draftToData(d).custom, [], 'an empty suggestion is not saved');
+    d.custom[0].value = 'eu-central-1';
+    assert.deepEqual(VS.draftToData(d).custom, [{ name: 'vault.apikey.custom.region', value: 'eu-central-1', secret: false }]);
+    const g = VS.emptyDraft('apikey', 'v'.repeat(20), { preset: 'generic' });
+    const filled = VS.applyDetection(g, { preset: 'github-token', service: 'GitHub', kind: 'github-classic' }, tt);
+    assert.deepEqual(filled, ['service', 'preset']);
+    assert.deepEqual([g.fields.service, g.fields.preset], ['GitHub', 'github-token']);
+    assert.deepEqual(VS.applyDetection(g, { preset: 'generic', service: 'Stripe', kind: 'stripe-test', environment: 'test' }, tt), ['environment'], 'a filled service stays');
+    assert.equal(VS.detectHint(t, { kind: 'github-classic' }, ['service']).text, 'vault.apikey.detected(what=vault.apikey.kind.github-classic)');
+    assert.equal(VS.detectHint(t, { kind: 'aws-key-id' }, []).cls, 'is-warn');
+    assert.equal(VS.detectHint(t, null, []), null);
+  });
+
+  it('expiry: state, tag, value, notice, banner, the list by date', () => {
+    const now = day('2026-12-05');
+    assert.deepEqual(VS.expiryOf(key({ expires: '2026-12-14' }), now), { expires: '2026-12-14', days: 9, remind: 14, state: 'soon' });
+    assert.equal(VS.expiryOf(key({ expires: '2026-12-14', remind: 0 }), now).state, 'ok');
+    assert.equal(VS.expiryOf({ type: 'apikey', fields: { expires: '2026-12-01', remind: '0' } }, now).state, 'expired');
+    assert.equal(VS.expiryOf({ type: 'apikey', fields: { expires: '2026-12-20', remind: '30' } }, now).state, 'soon');
+    assert.equal(VS.expiryOf(key(), now), null);
+    const soon = VS.expiryOf(key({ expires: '2026-12-14' }), now);
+    const gone = VS.expiryOf(key({ expires: '2026-12-01' }), now);
+    assert.deepEqual(VS.expiryTag(t, soon), { cls: 'c-warn', text: 'vault.apikey.tag.soon.other(count=9)' });
+    assert.deepEqual(VS.expiryTag(t, gone), { cls: 'c-err', text: 'vault.apikey.tag.expired' });
+    assert.equal(VS.expiryTag(t, VS.expiryOf(key({ expires: '2026-12-06' }), now)).text, 'vault.apikey.tag.soon.one(count=1)');
+    assert.equal(VS.expiryTag(t, VS.expiryOf(key({ expires: '2026-12-05' }), now)).text, 'vault.apikey.tag.today');
+    assert.equal(VS.expiryValue(t, soon, 'de'), 'vault.apikey.row(date=14.12.2026,when=vault.apikey.in.other(count=9))');
+    assert.equal(VS.expiryValue(t, VS.expiryOf(key({ expires: '2027-12-14' }), now), 'de'), '14.12.2027');
+    assert.deepEqual(VS.expiryNotice(t, gone, 'de'), { kind: 'err', text: 'vault.apikey.expiry.expired.other(count=4,date=01.12.2026)', hint: 'vault.apikey.expiry.expiredHint' });
+    assert.equal(VS.expiryNotice(t, soon, 'de').kind, 'warn');
+    const off = VS.expiryOf(key({ expires: '2026-12-01', remind: 0 }), now);
+    assert.equal(off.state, 'expired');
+    assert.equal(VS.expiryNotice(t, off, 'de'), null, '„Erinnerung ausschalten“: no notice, no banner, not in the list');
+    assert.equal(VS.expiryBanner(t, [key({ expires: '2026-12-01', remind: 0 })], now), '');
+    const list = [key({ id: 'a', title: 'B', expires: '2026-12-14' }), key({ id: 'b', title: 'A', expires: '2026-12-01' }), key({ id: 'c', expires: '2027-06-01' }), key({ id: 'd', expires: '2026-12-10', trashed: true }), sum()];
+    assert.deepEqual(VS.expiringEntries(list, now).map((e) => e.id), ['b', 'a']);
+    assert.deepEqual(VS.specialList('expiring', list, now).map((e) => e.id), ['b', 'a']);
+    assert.equal(VS.specialList(null, list, now), null);
+    assert.equal(VS.expiryBanner(t, list, now), 'vault.apikey.banner.expired.one(count=1), vault.apikey.banner.soonAlso.one(count=1).');
+    assert.equal(VS.expiryBanner(t, [list[0]], now), 'vault.apikey.banner.soon.one(count=1).');
+    assert.equal(VS.expiryBanner(t, [sum()], now), '');
+    assert.equal(VS.expiringSub(t, list[1], 'de', now), 'AWS · vault.apikey.env.production · vault.apikey.since(date=01.12.2026)');
+  });
+
+  it('days, quick choices, scopes, environment variables, rotation, notes with keys', () => {
+    const now = day('2026-12-05');
+    assert.equal(VS.today(now), '2026-12-05');
+    assert.equal(VS.quickExpiry('d90', now), '2027-03-05');
+    assert.equal(VS.quickExpiry('y1', now), '2027-12-05');
+    assert.equal(VS.quickExpiry('never', now), '');
+    assert.equal(VS.quickChoiceOf('2027-03-05', now), 'd90');
+    assert.equal(VS.quickChoiceOf('', now), 'never');
+    assert.equal(VS.quickChoiceOf('2027-03-06', now), null);
+    assert.equal(VS.dayText('2026-12-14', 'de'), '14.12.2026');
+    assert.equal(VS.isoDay('31.02.2027'), '');
+    assert.deepEqual(VS.scopeList('repo, workflow  read:org'), ['repo', 'workflow', 'read:org']);
+    assert.equal(VS.envAvailable({ type: 'apikey', fields: { secret: 's', envName: 'GH_TOKEN' } }), true);
+    assert.equal(VS.envAvailable({ type: 'apikey', fields: { secret: 's', envName: '1 x' } }), false);
+    assert.equal(VS.envAvailable({ type: 'apikey', fields: { preset: 'aws', keyId: 'id' } }), true);
+    assert.equal(VS.envAvailable({ type: 'login', fields: { password: 'p' } }), false);
+    const r = VS.rotated({ type: 'apikey', title: 'x', fields: { secret: 'alt', expires: '2026-12-01', remind: '0' } }, 'neu', '2027-03-05', now);
+    assert.deepEqual(r.fields, { secret: 'neu', expires: '2027-03-05', remind: '0', rotated: '2026-12-05' });
+    assert.equal('expires' in VS.rotated({ type: 'apikey', fields: { expires: '2026-12-01' } }, 'n', '', now).fields, false, '„Läuft nicht ab“');
+    assert.deepEqual(VS.secretNotes([sum({ type: 'note', secretNotes: 2 }), sum({ type: 'note', secretNotes: 0 }), sum({ type: 'note', secretNotes: 1, trashed: true })]).length, 1);
+    assert.deepEqual(VS.importChips(t, { apikeys: 2 }), ['vault.import.apikeys.other(count=2)']);
   });
 });

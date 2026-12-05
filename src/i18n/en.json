@@ -302,7 +302,8 @@
       "note": "Note",
       "card": "Card",
       "wifi": "Wi-Fi",
-      "identity": "Identity"
+      "identity": "Identity",
+      "apikey": "API key / secret"
     },
     "newType": {
       "login": "New login",
@@ -310,7 +311,8 @@
       "note": "New note",
       "card": "New card",
       "wifi": "New Wi-Fi",
-      "identity": "New identity"
+      "identity": "New identity",
+      "apikey": "New API key"
     },
     "field": {
       "title": "Title",
@@ -339,7 +341,16 @@
       "birthday": "Birthday",
       "hidden": "Hidden network",
       "hiddenHint": "the network name is not broadcast; the QR code tells the phone (H:true)",
-      "on": "Yes"
+      "on": "Yes",
+      "service": "Service",
+      "secret": "Secret",
+      "keyId": "Key ID",
+      "environment": "Environment",
+      "scopes": "Permissions",
+      "envName": "Variable name",
+      "expires": "Expires",
+      "created": "Created",
+      "rotated": "Last rotated"
     },
     "custom": {
       "title": "More fields",
@@ -643,7 +654,11 @@
       "more": "… and {{ count }} more",
       "duplicate": "Exists already",
       "reading": "Reading the file …",
-      "saving": "Importing …"
+      "saving": "Importing …",
+      "apikeys": {
+        "one": "{{ count }} API key",
+        "other": "{{ count }} API keys"
+      }
     },
     "settings": {
       "title": "Vault settings",
@@ -787,6 +802,218 @@
       "full": "Full view",
       "hint": "Scan it with a phone camera to join the Wi-Fi.",
       "label": "QR code for the Wi-Fi {{ name }}"
+    },
+    "unknown": {
+      "sub": "Unknown kind “{{ type }}” · {{ vault }}",
+      "row": "Unknown kind – read only",
+      "tag": "Update the app",
+      "title": "This version does not know this kind of entry yet.",
+      "hint": "Update the app. Until then: read only, every field hidden, nothing is lost.",
+      "readOnly": "Read only"
+    },
+    "apikey": {
+      "tplTitle": "Which kind of key?",
+      "tplTip": "Tip: just paste the key – known prefixes (e.g. ghp_, github_pat_, AKIA) pick the template by themselves.",
+      "preset": {
+        "generic": "General",
+        "github-token": "GitHub token",
+        "github-actions": "GitHub Actions secret",
+        "aws": "AWS access key",
+        "oauth": "OAuth client",
+        "ssh": "SSH key"
+      },
+      "presetHint": {
+        "generic": "API token, bearer token, webhook secret",
+        "github-token": "Personal access token (classic or fine-grained)",
+        "github-actions": "Name + value, repository or organisation",
+        "aws": "Access key ID + secret access key, region",
+        "oauth": "Client ID + client secret, redirect address",
+        "ssh": "Private key, public key, passphrase"
+      },
+      "presetLabel": "Template",
+      "presetNote": "The template only fills in field names and suggestions – everything can be changed.",
+      "f": {
+        "token": "Token",
+        "value": "Value",
+        "secretName": "Secret name",
+        "awsSecret": "Secret access key",
+        "awsKeyId": "Access key ID",
+        "clientSecret": "Client secret",
+        "clientId": "Client ID",
+        "privateKey": "Private key",
+        "publicKey": "Public key"
+      },
+      "custom": {
+        "repo": "Repository / organisation",
+        "region": "Region",
+        "redirect": "Redirect address",
+        "passphrase": "Passphrase"
+      },
+      "form": {
+        "service": "Service / provider",
+        "serviceHint": "Shown in the list and searched.",
+        "keyId": "Key ID / client ID",
+        "optional": "optional",
+        "scopes": "Permissions / scopes",
+        "scopesPh": "comma separated",
+        "scopesHint": "For overview only – Vault checks no permissions.",
+        "expires": "Expires on",
+        "expiresHint": "The apps and the portal remind you once Vault is unlocked. The server does not know the date.",
+        "created": "Created on",
+        "envName": "Variable name",
+        "envNamePh": "e.g. GH_TOKEN",
+        "urlPh": "Page where the key is managed",
+        "urlHint": "API keys are never suggested for filling in forms.",
+        "envNone": "—",
+        "addSecret": "Add hidden field",
+        "remindLabel": "Reminder"
+      },
+      "remind": {
+        "0": "No reminder",
+        "7": "Remind 7 days before",
+        "14": "Remind 14 days before",
+        "30": "Remind 30 days before"
+      },
+      "quick": {
+        "d30": "30 days",
+        "d90": "90 days",
+        "y1": "1 year",
+        "never": "Never expires"
+      },
+      "env": {
+        "production": "Production",
+        "staging": "Staging",
+        "test": "Test",
+        "development": "Development"
+      },
+      "kind": {
+        "github-classic": "a GitHub personal access token (classic)",
+        "github-fine": "a fine-grained GitHub token",
+        "github-oauth": "a GitHub OAuth token",
+        "aws-key-id": "an AWS access key ID",
+        "aws-temp-key-id": "a temporary AWS access key ID",
+        "stripe-live": "a Stripe live key",
+        "stripe-test": "a Stripe test key",
+        "gitlab-pat": "a GitLab token",
+        "slack-bot": "a Slack bot token",
+        "slack-user": "a Slack user token",
+        "ssh-private": "a private SSH key",
+        "ssh-public": "a public SSH key",
+        "pem-private": "a private key (PEM)",
+        "pem": "a PEM block"
+      },
+      "detected": "Looks like {{ what }} – “Service” suggested. Checked on this device only.",
+      "detectedPlain": "Looks like {{ what }}. Checked on this device only.",
+      "awsIdHint": "This is an access key ID – it belongs in the field “Access key ID”.",
+      "gen": {
+        "title": "Generate secret",
+        "hex": "Hex (bytes)",
+        "b64": "Base64url (bytes)",
+        "bytes": "Length: {{ count }} bytes",
+        "bits": "{{ bits }} bits · {{ chars }} characters",
+        "hint": "For secrets of your own (webhook, signature, encryption). A provider's tokens come from the provider."
+      },
+      "expiry": {
+        "soon": {
+          "one": "Expires tomorrow ({{ date }}).",
+          "other": "Expires in {{ count }} days ({{ date }})."
+        },
+        "today": "Expires today ({{ date }}).",
+        "expired": {
+          "one": "Expired since {{ date }} ({{ count }} day ago).",
+          "other": "Expired since {{ date }} ({{ count }} days ago)."
+        },
+        "soonHint": "Create a new key at the provider, enter it here and mark it as rotated. The old value stays in the history.",
+        "expiredHint": "Services using this key get errors now. Create a new one at the provider and enter it.",
+        "rotate": "Mark as rotated …",
+        "newValue": "Enter new value …",
+        "remindOff": "Turn reminder off",
+        "remindOffDone": "Reminder turned off"
+      },
+      "tag": {
+        "soon": {
+          "one": "expires tomorrow",
+          "other": "expires in {{ count }} days"
+        },
+        "today": "expires today",
+        "expired": "expired"
+      },
+      "in": {
+        "one": "tomorrow",
+        "other": "in {{ count }} days",
+        "today": "today"
+      },
+      "row": "{{ date }} · {{ when }}",
+      "since": "since {{ date }}",
+      "banner": {
+        "expired": {
+          "one": "1 API key has expired",
+          "other": "{{ count }} API keys have expired"
+        },
+        "soon": {
+          "one": "1 API key expires soon",
+          "other": "{{ count }} API keys expire soon"
+        },
+        "soonAlso": {
+          "one": "1 expires soon",
+          "other": "{{ count }} expire soon"
+        },
+        "show": "Show"
+      },
+      "filter": "Expiring soon · {{ count }}",
+      "section": "Expiring soon · by date",
+      "copyLabel": "Copy {{ label }}",
+      "copyEnv": "Copy as environment variables",
+      "envLabel": "Environment variables",
+      "clipNote": "Copied secrets are cleared from the clipboard after 30 seconds.",
+      "rotate": {
+        "title": "Key renewed?",
+        "text": "Enter the new value of “{{ title }}”. The previous one stays in the history (last 10 versions).",
+        "newLabel": "New value: {{ label }}",
+        "same": "Same value as before",
+        "differs": "Different value than before",
+        "differsKind": "Different value than before · {{ what }} recognised",
+        "note": "“Last rotated” is set to today ({{ date }}).",
+        "done": "New value saved"
+      },
+      "notes": {
+        "banner": {
+          "one": "1 note looks as if it held API keys.",
+          "other": "{{ count }} notes look as if they held API keys."
+        },
+        "check": "Check",
+        "filter": "Notes with API keys · {{ count }}",
+        "section": "Notes with API keys",
+        "found": {
+          "one": "This note holds 1 value that looks like an API key.",
+          "other": "This note holds {{ count }} values that look like API keys."
+        },
+        "convert": "Convert to API key …",
+        "title": "Convert note to API key",
+        "intro": "Found in “{{ title }}” – read on this device only. Choose what to make of it:",
+        "replace": "Convert this entry",
+        "createN": {
+          "one": "Create 1 new API key",
+          "other": "Create {{ count }} new API keys"
+        },
+        "recognized": "{{ service }} (recognised by its prefix)",
+        "fromLine": "(from “expires …”)",
+        "rest": "Lines not recognised stay in the note. Vault: {{ vault }}.",
+        "remove": "Remove the recognised lines from the note afterwards",
+        "removeHint": "· the previous version stays in the history",
+        "go": {
+          "one": "Create 1 API key",
+          "other": "Create {{ count }} API keys"
+        },
+        "goReplace": "Convert",
+        "done": {
+          "one": "1 API key created",
+          "other": "{{ count }} API keys created"
+        },
+        "doneReplace": "Converted to API key",
+        "none": "Nothing was found in this note any more.",
+        "dismiss": "Dismiss"
+      }
     }
   }
 }

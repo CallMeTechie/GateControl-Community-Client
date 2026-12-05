@@ -302,7 +302,8 @@
       "note": "Notiz",
       "card": "Karte",
       "wifi": "WLAN",
-      "identity": "Identität"
+      "identity": "Identität",
+      "apikey": "API-Key / Secret"
     },
     "newType": {
       "login": "Neuer Login",
@@ -310,7 +311,8 @@
       "note": "Neue Notiz",
       "card": "Neue Karte",
       "wifi": "Neues WLAN",
-      "identity": "Neue Identität"
+      "identity": "Neue Identität",
+      "apikey": "Neuer API-Key"
     },
     "field": {
       "title": "Titel",
@@ -339,7 +341,16 @@
       "birthday": "Geburtstag",
       "hidden": "Verstecktes Netz",
       "hiddenHint": "der Netzname wird nicht ausgestrahlt; der QR-Code sagt es dem Handy (H:true)",
-      "on": "Ja"
+      "on": "Ja",
+      "service": "Dienst",
+      "secret": "Secret",
+      "keyId": "Key-ID",
+      "environment": "Umgebung",
+      "scopes": "Berechtigungen",
+      "envName": "Variablenname",
+      "expires": "Läuft ab",
+      "created": "Erstellt",
+      "rotated": "Zuletzt rotiert"
     },
     "custom": {
       "title": "Weitere Felder",
@@ -643,7 +654,11 @@
       "more": "… und {{ count }} weitere",
       "duplicate": "Gibt es schon",
       "reading": "Datei wird gelesen …",
-      "saving": "Wird importiert …"
+      "saving": "Wird importiert …",
+      "apikeys": {
+        "one": "{{ count }} API-Key",
+        "other": "{{ count }} API-Keys"
+      }
     },
     "settings": {
       "title": "Vault-Einstellungen",
@@ -787,6 +802,218 @@
       "full": "Vollansicht",
       "hint": "Mit der Handy-Kamera scannen, um sich mit dem WLAN zu verbinden.",
       "label": "QR-Code für das WLAN {{ name }}"
+    },
+    "unknown": {
+      "sub": "Unbekannte Art „{{ type }}“ · {{ vault }}",
+      "row": "Unbekannte Art – nur lesen",
+      "tag": "App aktualisieren",
+      "title": "Diese Art von Eintrag kennt diese Version noch nicht.",
+      "hint": "Aktualisiere die App. Bis dahin: nur lesen, alle Felder verdeckt, nichts geht verloren.",
+      "readOnly": "Nur lesen"
+    },
+    "apikey": {
+      "tplTitle": "Welche Art von Schlüssel?",
+      "tplTip": "Tipp: Füge den Schlüssel einfach ein – bekannte Präfixe (z. B. ghp_, github_pat_, AKIA) wählen die Vorlage von selbst.",
+      "preset": {
+        "generic": "Allgemein",
+        "github-token": "GitHub-Token",
+        "github-actions": "GitHub-Actions-Secret",
+        "aws": "AWS-Zugangsschlüssel",
+        "oauth": "OAuth-Client",
+        "ssh": "SSH-Schlüssel"
+      },
+      "presetHint": {
+        "generic": "API-Token, Bearer-Token, Webhook-Secret",
+        "github-token": "Personal Access Token (classic oder fein granular)",
+        "github-actions": "Name + Wert, Repository oder Organisation",
+        "aws": "Access Key ID + Secret Access Key, Region",
+        "oauth": "Client-ID + Client-Secret, Redirect-Adresse",
+        "ssh": "Privater Schlüssel, öffentlicher Schlüssel, Passphrase"
+      },
+      "presetLabel": "Vorlage",
+      "presetNote": "Die Vorlage füllt nur Feldnamen und Vorschläge – ändern lässt sich alles.",
+      "f": {
+        "token": "Token",
+        "value": "Wert",
+        "secretName": "Secret-Name",
+        "awsSecret": "Secret Access Key",
+        "awsKeyId": "Access Key ID",
+        "clientSecret": "Client-Secret",
+        "clientId": "Client-ID",
+        "privateKey": "Privater Schlüssel",
+        "publicKey": "Öffentlicher Schlüssel"
+      },
+      "custom": {
+        "repo": "Repository / Organisation",
+        "region": "Region",
+        "redirect": "Redirect-Adresse",
+        "passphrase": "Passphrase"
+      },
+      "form": {
+        "service": "Dienst / Anbieter",
+        "serviceHint": "Wird in der Liste angezeigt und durchsucht.",
+        "keyId": "Key-ID / Client-ID",
+        "optional": "optional",
+        "scopes": "Berechtigungen / Scopes",
+        "scopesPh": "durch Komma getrennt",
+        "scopesHint": "Nur zur Übersicht – Vault prüft keine Rechte.",
+        "expires": "Läuft ab am",
+        "expiresHint": "Erinnert wird in den Apps und im Portal, sobald Vault entsperrt ist. Der Server kennt das Datum nicht.",
+        "created": "Erstellt am",
+        "envName": "Variablenname",
+        "envNamePh": "z. B. GH_TOKEN",
+        "urlPh": "Seite, auf der der Schlüssel verwaltet wird",
+        "urlHint": "API-Keys werden beim automatischen Ausfüllen nicht vorgeschlagen.",
+        "envNone": "—",
+        "addSecret": "Geheimes Feld hinzufügen",
+        "remindLabel": "Erinnerung"
+      },
+      "remind": {
+        "0": "Nicht erinnern",
+        "7": "7 Tage vorher erinnern",
+        "14": "14 Tage vorher erinnern",
+        "30": "30 Tage vorher erinnern"
+      },
+      "quick": {
+        "d30": "30 Tage",
+        "d90": "90 Tage",
+        "y1": "1 Jahr",
+        "never": "Läuft nicht ab"
+      },
+      "env": {
+        "production": "Produktion",
+        "staging": "Staging",
+        "test": "Test",
+        "development": "Entwicklung"
+      },
+      "kind": {
+        "github-classic": "ein GitHub Personal Access Token (classic)",
+        "github-fine": "ein fein granularer GitHub-Token",
+        "github-oauth": "ein GitHub-OAuth-Token",
+        "aws-key-id": "eine AWS Access Key ID",
+        "aws-temp-key-id": "eine temporäre AWS Access Key ID",
+        "stripe-live": "ein Stripe-Live-Schlüssel",
+        "stripe-test": "ein Stripe-Test-Schlüssel",
+        "gitlab-pat": "ein GitLab-Token",
+        "slack-bot": "ein Slack-Bot-Token",
+        "slack-user": "ein Slack-Benutzer-Token",
+        "ssh-private": "ein privater SSH-Schlüssel",
+        "ssh-public": "ein öffentlicher SSH-Schlüssel",
+        "pem-private": "ein privater Schlüssel (PEM)",
+        "pem": "ein PEM-Block"
+      },
+      "detected": "Sieht aus wie {{ what }} – „Dienst“ vorgeschlagen. Geprüft nur auf diesem Gerät.",
+      "detectedPlain": "Sieht aus wie {{ what }}. Geprüft nur auf diesem Gerät.",
+      "awsIdHint": "Das ist eine Access Key ID – sie gehört ins Feld „Access Key ID“.",
+      "gen": {
+        "title": "Secret erzeugen",
+        "hex": "Hex (Bytes)",
+        "b64": "Base64url (Bytes)",
+        "bytes": "Länge: {{ count }} Bytes",
+        "bits": "{{ bits }} Bit · {{ chars }} Zeichen",
+        "hint": "Für eigene Secrets (Webhook, Signatur, Verschlüsselung). Tokens eines Anbieters kommen vom Anbieter."
+      },
+      "expiry": {
+        "soon": {
+          "one": "Läuft morgen ab ({{ date }}).",
+          "other": "Läuft in {{ count }} Tagen ab ({{ date }})."
+        },
+        "today": "Läuft heute ab ({{ date }}).",
+        "expired": {
+          "one": "Abgelaufen seit {{ date }} (vor {{ count }} Tag).",
+          "other": "Abgelaufen seit {{ date }} (vor {{ count }} Tagen)."
+        },
+        "soonHint": "Erzeuge beim Anbieter einen neuen Schlüssel, trage ihn hier ein und markiere ihn als rotiert. Der alte Wert bleibt im Verlauf.",
+        "expiredHint": "Dienste, die diesen Schlüssel nutzen, bekommen jetzt Fehler. Erzeuge beim Anbieter einen neuen und trage ihn ein.",
+        "rotate": "Als rotiert markieren …",
+        "newValue": "Neuen Wert eintragen …",
+        "remindOff": "Erinnerung ausschalten",
+        "remindOffDone": "Erinnerung ausgeschaltet"
+      },
+      "tag": {
+        "soon": {
+          "one": "läuft morgen ab",
+          "other": "läuft in {{ count }} Tagen ab"
+        },
+        "today": "läuft heute ab",
+        "expired": "abgelaufen"
+      },
+      "in": {
+        "one": "morgen",
+        "other": "in {{ count }} Tagen",
+        "today": "heute"
+      },
+      "row": "{{ date }} · {{ when }}",
+      "since": "seit {{ date }}",
+      "banner": {
+        "expired": {
+          "one": "1 API-Key ist abgelaufen",
+          "other": "{{ count }} API-Keys sind abgelaufen"
+        },
+        "soon": {
+          "one": "1 API-Key läuft bald ab",
+          "other": "{{ count }} API-Keys laufen bald ab"
+        },
+        "soonAlso": {
+          "one": "1 läuft bald ab",
+          "other": "{{ count }} laufen bald ab"
+        },
+        "show": "Anzeigen"
+      },
+      "filter": "Läuft bald ab · {{ count }}",
+      "section": "Läuft bald ab · nach Datum",
+      "copyLabel": "{{ label }} kopieren",
+      "copyEnv": "Als Umgebungsvariablen kopieren",
+      "envLabel": "Umgebungsvariablen",
+      "clipNote": "Kopierte Secrets werden nach 30 Sekunden aus der Zwischenablage gelöscht.",
+      "rotate": {
+        "title": "Schlüssel erneuert?",
+        "text": "Trage den neuen Wert von „{{ title }}“ ein. Der bisherige bleibt im Verlauf (letzte 10 Fassungen).",
+        "newLabel": "Neuer Wert: {{ label }}",
+        "same": "Gleicher Wert wie bisher",
+        "differs": "Anderer Wert als bisher",
+        "differsKind": "Anderer Wert als bisher · {{ what }} erkannt",
+        "note": "„Zuletzt rotiert“ wird auf heute ({{ date }}) gesetzt.",
+        "done": "Neuer Wert gespeichert"
+      },
+      "notes": {
+        "banner": {
+          "one": "1 Notiz sieht aus, als enthielte sie API-Keys.",
+          "other": "{{ count }} Notizen sehen aus, als enthielten sie API-Keys."
+        },
+        "check": "Prüfen",
+        "filter": "Notizen mit API-Keys · {{ count }}",
+        "section": "Notizen mit API-Keys",
+        "found": {
+          "one": "Diese Notiz enthält 1 Wert, der wie ein API-Key aussieht.",
+          "other": "Diese Notiz enthält {{ count }} Werte, die wie API-Keys aussehen."
+        },
+        "convert": "In API-Key umwandeln …",
+        "title": "Notiz in API-Key umwandeln",
+        "intro": "Gefunden in „{{ title }}“ – nur auf diesem Gerät gelesen. Wähle, was daraus wird:",
+        "replace": "Diesen Eintrag umwandeln",
+        "createN": {
+          "one": "1 neuen API-Key anlegen",
+          "other": "{{ count }} neue API-Keys anlegen"
+        },
+        "recognized": "{{ service }} (am Präfix erkannt)",
+        "fromLine": "(aus „läuft ab …“)",
+        "rest": "Nicht erkannte Zeilen bleiben in der Notiz. Tresor: {{ vault }}.",
+        "remove": "Erkannte Zeilen danach aus der Notiz entfernen",
+        "removeHint": "· die vorige Fassung bleibt im Verlauf",
+        "go": {
+          "one": "1 API-Key anlegen",
+          "other": "{{ count }} API-Keys anlegen"
+        },
+        "goReplace": "Umwandeln",
+        "done": {
+          "one": "1 API-Key angelegt",
+          "other": "{{ count }} API-Keys angelegt"
+        },
+        "doneReplace": "In API-Key umgewandelt",
+        "none": "In dieser Notiz wurde nichts mehr gefunden.",
+        "dismiss": "Ausblenden"
+      }
     }
   }
 }
