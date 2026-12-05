@@ -7,7 +7,10 @@
  * master password, "Angemeldet bleiben", recovery key → new password), the list of entries
  * with vault chips and search beside the detail (fields with Kopieren /
  * Öffnen, secrets masked until revealed, 2FA codes with countdown), edit of
- * all six types with custom fields and the password generator, history,
+ * all seven types with custom fields and the password generator (API keys:
+ * templates, formats recognised in main, expiry reminder, „Schlüssel
+ * erneuert?“, notes turned into API keys; a later version's entry read-only
+ * with every field masked), history,
  * trash, vaults (create / rename / delete / members, W3 share dialog with
  * safety number), emergency access, import and settings. Vault pushes open
  * the right sub page.
@@ -67,6 +70,10 @@
 		image: 'M3 5h18v14H3z|M8.5 9.5a1.5 1.5 0 1 0 0 .01|M21 15l-5-5L5 19',
 		tablet: 'M6 3h12v18H6z|M11 18h2',
 		globe: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18|M3 12h18|M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9s1.3-6.5 3.8-9',
+		apikey: 'M8 14a4 4 0 1 0 0-8a4 4 0 1 0 0 8|M11 10h10M17 10v4M20 10v3',
+		clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18|M12 7v5l3 3',
+		terminal: 'M4 5h16v14H4z|M8 10l3 2-3 2|M13 15h3',
+		dice: 'M4 4h16v16H4z|M9 9h.01M15 15h.01M15 9h.01M9 15h.01',
 		hello: 'M4 8V6a2 2 0 0 1 2-2h2|M16 4h2a2 2 0 0 1 2 2v2|M20 16v2a2 2 0 0 1-2 2h-2|M8 20H6a2 2 0 0 1-2-2v-2|M9 9.5v1M15 9.5v1|M12 9.5v3.5h-1|M9.5 15.5a3.5 3.5 0 0 0 5 0',
 	};
 
@@ -114,8 +121,12 @@
 		return el('div', { class: 'vt-safety', id: id || null, 'aria-label': String(number || '') }, groups.length ? groups.map((g) => el('span', { text: g })) : [el('span', { text: '—' })]);
 	}
 
-	function avatar(title, large) {
-		return el('span', { class: `vt-av${large ? ' vt-av-lg' : ''} vt-t${VS.tone(title)}`, 'aria-hidden': 'true', text: VS.letter(title) });
+	/** Letter avatar; an API key shows a key, a later version's entry a '?'. */
+	function avatar(title, large, type) {
+		const cls = `vt-av${large ? ' vt-av-lg' : ''}`;
+		if (type === 'apikey') return el('span', { class: `${cls} vt-t4 vt-av-key`, 'aria-hidden': 'true' }, [icon('apikey', large ? 24 : 18)]);
+		if (type && !VS.isKnown(type)) return el('span', { class: `${cls} vt-t2`, 'aria-hidden': 'true', text: '?' });
+		return el('span', { class: `${cls} vt-t${VS.tone(title)}`, 'aria-hidden': 'true', text: VS.letter(title) });
 	}
 
 	/**
@@ -160,6 +171,8 @@
 			recoveryKey: null,    // new recovery key after completeRecovery
 			sub: 'list',          // list | trash | vaults | vault | emergency | emView | import | settings
 			filter: null,         // vault id of the chips
+			special: null,        // 'expiring' („Läuft bald ab“) | 'secretNotes' (notes that seem to hold API keys) | null
+			notesHidden: false,   // the banner about notes with API keys was dismissed (until the app restarts)
 			query: '',
 			entries: [],          // summaries (not trashed)
 			vaults: [],           // views
@@ -1018,7 +1031,7 @@
 				},
 			});
 			const newBtn = btn('btn-pri', [icon('plus', 16, '2.4'), el('span', { text: t('vault.new') })], () => {
-				menu(newBtn, VS.TYPES.map((tp) => ({ icon: tp, label: t(`vault.type.${tp}`), run: () => startNew(tp) })));
+				menu(newBtn, VS.TYPES.map((tp) => ({ icon: tp, id: `vault-new-${tp}`, label: t(`vault.type.${tp}`), run: () => (tp === 'apikey' ? templateDialog() : startNew(tp)) })));
 			}, { id: 'vault-new', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: VS.writableVaults(S.vaults).length || !S.loaded ? null : true });
 			refs.newBtn = newBtn;
 			const moreBtn = iconBtn('btn-sec', 'more', t('vault.more'), () => {
@@ -1119,6 +1132,22 @@
 					btn('btn-ghost btn-sm', t('vault.notice.dismiss'), () => call(api.clearNotices).then(refreshStatus)),
 				]));
 			}
+			// API keys due (after the unlock, on this device only), notes that seem to hold API keys
+			const due = VS.expiryBanner(t, S.entries, now());
+			if (due) {
+				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status', id: 'vault-expiry-banner' }, [
+					icon('clock', 16), el('span', { text: due }),
+					S.special === 'expiring' ? null : btn('btn-ghost btn-sm', t('vault.apikey.banner.show'), () => setSpecial('expiring'), { id: 'vault-expiry-show' }),
+				]));
+			}
+			const notes = VS.secretNotes(S.entries).length;
+			if (notes && !S.notesHidden && S.special !== 'secretNotes') {
+				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-info', role: 'status', id: 'vault-notes-banner' }, [
+					icon('apikey', 16), el('span', { text: VS.plural(t, 'vault.apikey.notes.banner', notes) }),
+					btn('btn-ghost btn-sm', t('vault.apikey.notes.check'), () => setSpecial('secretNotes'), { id: 'vault-notes-check' }),
+					btn('btn-ghost btn-sm', t('vault.apikey.notes.dismiss'), () => { S.notesHidden = true; renderHead(); }),
+				]));
+			}
 			if (S.unreadable > 0) refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-info', role: 'status' }, [icon('alert', 16), el('span', { text: VS.plural(t, 'vault.unreadable', S.unreadable) })]));
 			if (S.listErr) refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status' }, [icon('cloudOff', 16), el('span', { text: VS.errorText(S.listErr, t) }), btn('btn-ghost btn-sm', t('vault.retry'), () => loadData())]));
 		}
@@ -1126,22 +1155,48 @@
 		function renderChips() {
 			if (!refs.chips) return;
 			clear(refs.chips);
-			refs.chips.hidden = S.vaults.length < 2;
+			const expiring = VS.expiringEntries(S.entries, now()).length;
+			const notes = VS.secretNotes(S.entries).length;
+			if (S.special === 'expiring' && !expiring) S.special = null;
+			if (S.special === 'secretNotes' && !notes) S.special = null;
+			refs.chips.hidden = S.vaults.length < 2 && !expiring && !S.special;
 			for (const c of VS.filterChips(S.vaults, t)) {
-				const on = c.id === S.filter;
-				refs.chips.appendChild(el('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', text: c.label, on: { click: () => { S.filter = c.id; renderChips(); renderList(); } } }));
+				const on = c.id === S.filter && !S.special;
+				refs.chips.appendChild(el('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', text: c.label, on: { click: () => { S.filter = c.id; S.special = null; renderHead(); renderChips(); renderList(); } } }));
 			}
+			// „Läuft bald ab“: API keys expired or due, by date; „Notizen mit API-Keys“ while chosen from its banner
+			const special = (key, label, ic, id) => {
+				const on = S.special === key;
+				refs.chips.appendChild(el('button', { type: 'button', id, class: `vt-chip-special${on ? ' on' : ''}`, 'aria-pressed': on ? 'true' : 'false', on: { click: () => setSpecial(on ? null : key) } }, [icon(ic, 14), el('span', { text: label })]));
+			};
+			if (expiring) special('expiring', t('vault.apikey.filter', { count: expiring }), 'clock', 'vault-filter-expiring');
+			if (S.special === 'secretNotes') special('secretNotes', t('vault.apikey.notes.filter', { count: notes }), 'apikey', 'vault-filter-notes');
 		}
 
-		const visibleEntries = () => VS.filterEntries(S.entries, { vaultId: S.filter, query: S.query });
+		function setSpecial(key) {
+			S.special = key;
+			renderHead();
+			renderChips();
+			renderList();
+		}
 
-		function entryRow(e, nm, { onClick, selected, acts, showVault = true } = {}) {
+		const visibleEntries = () => {
+			const list = VS.filterEntries(S.entries, { vaultId: S.filter, query: S.query });
+			const special = VS.specialList(S.special, list, now());
+			return special || list;
+		};
+
+		function entryRow(e, nm, { onClick, selected, acts, showVault = true, sub = null } = {}) {
+			const known = VS.isKnown(e.type);
+			// an API key due or expired, a later version's entry: a tag at the end of the row
+			const tag = !known ? { cls: 'c-warn', text: t('vault.unknown.tag') } : e.trashed ? null : VS.expiryTag(t, VS.expiryOf(e, now()), { short: S.special === 'expiring' });
 			const kids = [
-				avatar(e.title),
+				avatar(e.title, false, known ? e.type : e.type || '?'),
 				el('span', { class: 'vt-row-tx' }, [
 					el('span', { class: 'vt-row-title' }, [el('span', { class: 'vt-ellipsis', text: e.title || '…' }), e.fav ? el('span', { class: 'vt-fav', title: t('vault.section.favorites') }, [icon('star', 12)]) : null, e.pending ? el('span', { class: 'chip vt-chip-sm c-warn', title: t('vault.pending'), text: '•' }) : null]),
-					el('span', { class: 'vt-row-sub', text: VS.rowSub(e) || t(`vault.type.${VS.TYPES.includes(e.type) ? e.type : 'note'}`) }),
+					el('span', { class: 'vt-row-sub', text: sub || VS.entrySub(e, t) || t(`vault.type.${known ? e.type : 'note'}`) }),
 				]),
+				tag ? el('span', { class: `chip vt-chip-sm vt-row-tag ${tag.cls}`, 'data-tag': known ? 'expiry' : 'unknown', text: tag.text }) : null,
 				showVault ? el('span', { class: 'vt-row-vault', text: nm.get(e.vaultId) || '' }) : null,
 				acts || null,
 			];
@@ -1169,9 +1224,16 @@
 			}
 			const nm = names();
 			const multi = S.vaults.length > 1 && !S.filter;
-			for (const sec of VS.sections(list, { query: S.query })) {
-				if (sec.key === 'favorites' || (sec.key === 'all' && list.some((e) => e.fav) && !S.query.trim())) refs.list.appendChild(el('div', { class: 'lbl vt-list-sec', text: t(`vault.section.${sec.key}`) }));
-				for (const e of sec.items) refs.list.appendChild(entryRow(e, nm, { onClick: () => selectEntry(e.id), selected: e.id === S.selId, showVault: multi }));
+			if (S.special) {
+				refs.list.appendChild(el('div', { class: 'lbl vt-list-sec', text: t(S.special === 'expiring' ? 'vault.apikey.section' : 'vault.apikey.notes.section') }));
+				for (const e of list) {
+					refs.list.appendChild(entryRow(e, nm, { onClick: () => selectEntry(e.id), selected: e.id === S.selId, showVault: multi, sub: S.special === 'expiring' ? VS.expiringSub(t, e, locale(), now()) : null }));
+				}
+			} else {
+				for (const sec of VS.sections(list, { query: S.query })) {
+					if (sec.key === 'favorites' || (sec.key === 'all' && list.some((e) => e.fav) && !S.query.trim())) refs.list.appendChild(el('div', { class: 'lbl vt-list-sec', text: t(`vault.section.${sec.key}`) }));
+					for (const e of sec.items) refs.list.appendChild(entryRow(e, nm, { onClick: () => selectEntry(e.id), selected: e.id === S.selId, showVault: multi }));
+				}
 			}
 			if (focused) {
 				const again = refs.list.querySelector(`.vt-row[data-id="${CSS.escape(focused)}"]`);
@@ -1238,6 +1300,7 @@
 			refs.detail.append(...detailNodes(d, {
 				vaultName: names().get(d.vaultId) || '',
 				writable,
+				manage: true,
 				onEdit: () => startEdit(),
 				onFav: () => toggleFav(),
 				foot: [
@@ -1348,27 +1411,60 @@
 		 * The detail of an entry (also read-only for emergency access):
 		 * head, field rows with copy / open / reveal, 2FA code, notes, custom fields.
 		 */
-		function detailNodes(d, { vaultName, writable, onEdit, onFav, foot, emergencyId = null }) {
+		function detailNodes(d, { vaultName, writable, onEdit, onFav, foot, emergencyId = null, manage = false }) {
 			const data = d.data || {};
 			const fields = data.fields || {};
 			const copyArg = (field) => (emergencyId ? { id: d.id, field, emergencyId } : { id: d.id, field });
+			const known = VS.isKnown(data.type);
+			// a later version's entry: read-only here (no favourite, no edit — saving it would lose what it holds)
+			const editable = writable && known;
+			// the actions of the page itself (not the emergency view, not the trash)
+			const acting = editable && manage && !emergencyId && !d.trashed;
 			const out = [];
 			out.push(el('div', { class: 'vt-d-head' }, [
-				avatar(data.title, true),
+				avatar(data.title, true, data.type),
 				el('div', { class: 'vt-d-tx' }, [
 					el('span', { class: 'vt-d-title', id: 'vault-detail-title', text: data.title || '…' }),
-					el('span', { class: 'vt-d-sub', text: VS.changedText(t, d, vaultName, locale(), now()) }),
+					el('span', { class: 'vt-d-sub', text: known ? VS.changedText(t, d, vaultName, locale(), now()) : t('vault.unknown.sub', { type: String(data.type || ''), vault: vaultName }) }),
 				]),
 				el('div', { class: 'vt-d-acts' }, [
 					d.pending ? el('span', { class: 'chip vt-chip-sm c-warn', text: t('vault.pending') }) : null,
-					onFav && writable ? el('button', { type: 'button', class: `btn btn-ghost btn-icon vt-ib vt-fav-btn${d.fav ? ' is-on' : ''}`, title: t(d.fav ? 'vault.fav.remove' : 'vault.fav.add'), 'aria-label': t(d.fav ? 'vault.fav.remove' : 'vault.fav.add'), 'aria-pressed': d.fav ? 'true' : 'false', on: { click: onFav } }, [icon('star', 17)]) : null,
-					onEdit && writable ? btn('btn-sec btn-sm', t('vault.edit.title'), onEdit, { id: 'vault-edit' }) : null,
+					known ? null : el('span', { class: 'chip vt-chip-sm', id: 'vault-detail-readonly', text: t('vault.unknown.readOnly') }),
+					onFav && editable ? el('button', { type: 'button', class: `btn btn-ghost btn-icon vt-ib vt-fav-btn${d.fav ? ' is-on' : ''}`, title: t(d.fav ? 'vault.fav.remove' : 'vault.fav.add'), 'aria-label': t(d.fav ? 'vault.fav.remove' : 'vault.fav.add'), 'aria-pressed': d.fav ? 'true' : 'false', on: { click: onFav } }, [icon('star', 17)]) : null,
+					onEdit && editable ? btn('btn-sec btn-sm', t('vault.edit.title'), onEdit, { id: 'vault-edit' }) : null,
 				]),
 			]));
+			const notice = (kind, text, hint, acts, id) => el('div', { class: `vt-note vt-note-${kind} vt-note-acts`, role: 'status', id: id || null }, [
+				el('b', { text }), hint ? el('span', { text: hint }) : null, acts && acts.length ? el('div', { class: 'vt-form-acts vt-acts-left' }, acts) : null,
+			]);
+			if (!known) out.push(notice('warn', t('vault.unknown.title'), t('vault.unknown.hint'), null, 'vault-unknown-note'));
+			// API key: expired / due (worked out on this device after the unlock)
+			const exp = data.type === 'apikey' && !d.trashed ? VS.expiryNotice(t, VS.expiryOf(data, now()), locale()) : null;
+			if (exp) {
+				out.push(notice(exp.kind, exp.text, exp.hint, acting ? [
+					btn('btn-sec btn-sm', [icon('refresh', 15), el('span', { text: t(exp.kind === 'err' ? 'vault.apikey.expiry.newValue' : 'vault.apikey.expiry.rotate') })], () => rotateDialog(d), { id: 'vault-rotate' }),
+					exp.kind === 'err' ? btn('btn-ghost btn-sm', t('vault.apikey.expiry.remindOff'), () => remindOff(d), { id: 'vault-remind-off' }) : null,
+				] : null, 'vault-expiry-note'));
+			}
+			// a note that seems to hold API keys: offer to turn them into entries of their own
+			if (data.type === 'note' && acting && Number(d.secretNotes) > 0) {
+				out.push(notice('info', VS.plural(t, 'vault.apikey.notes.found', Number(d.secretNotes)), null, [
+					btn('btn-sec btn-sm', [icon('apikey', 15), el('span', { text: t('vault.apikey.notes.convert') })], () => convertDialog(d), { id: 'vault-convert' }),
+				], 'vault-notes-note'));
+			}
 			const grid = el('div', { class: 'vt-grid' });
 			const add = (label, value, acts) => grid.append(el('span', { class: 'vt-grid-l', text: label }), value, el('div', { class: 'vt-grid-a' }, acts));
 			for (const row of VS.detailRows(d)) {
-				const label = t(row.label);
+				const label = row.rawLabel ? row.label : t(row.label);
+				const value0 = String(fields[row.key] || '');
+				if (row.env) { add(label, el('span', { class: 'vt-grid-v', 'data-field': row.key }, [el('span', { class: 'chip vt-chip-sm', text: VS.envLabel(t, value0) || value0 })]), []); continue; }
+				if (row.chips) { add(label, el('span', { class: 'vt-grid-v vt-chips-v', 'data-field': row.key }, VS.scopeList(value0).map((x) => el('span', { class: 'chip vt-chip-sm', text: x }))), []); continue; }
+				if (row.date) {
+					const info = row.expiry ? VS.expiryOf(data, now()) : null;
+					const cls = info && !d.trashed ? { expired: ' is-crit', soon: ' is-warn' }[info.state] || '' : '';
+					add(label, el('span', { class: `vt-grid-v${cls}`, 'data-field': row.key, text: info ? VS.expiryValue(t, info, locale()) : VS.dayText(value0, locale()) || value0 }), []);
+					continue;
+				}
 				if (row.check) { add(label, el('span', { class: 'vt-grid-v', 'data-field': row.key, text: t('vault.field.on') }), []); continue; }
 				if (row.totp) {
 					const box = el('span', { class: 'vt-totp' });
@@ -1387,12 +1483,12 @@
 					const rk = `${emergencyId || ''}:${row.key}`;
 					const shown = S.revealed.has(rk);
 					const text = shown ? value : row.key === 'number' ? VS.maskedNumber(value) : VS.mask(value);
-					add(label, el('span', { class: `vt-grid-v vt-secret${shown ? ' is-shown' : ''}`, 'data-field': row.key, text }), [
+					add(label, el('span', { class: `vt-grid-v vt-secret${shown ? ' is-shown' : ''}${shown && row.multiline ? ' is-multi' : ''}`, 'data-field': row.key, text }), [
 						el('button', { type: 'button', class: 'btn btn-ghost btn-xs btn-icon vt-ib', title: t(shown ? 'vault.conceal' : 'vault.reveal'), 'aria-label': t(shown ? 'vault.conceal' : 'vault.reveal'), 'aria-pressed': shown ? 'true' : 'false', on: { click: () => { if (shown) S.revealed.delete(rk); else S.revealed.add(rk); rerenderDetail(); } } }, [icon(shown ? 'eyeOff' : 'eye', 16)]),
-						btn(row.key === 'password' ? 'btn-pri btn-xs' : 'btn-sec btn-xs', t('vault.copy'), () => copy(copyArg(row.key), label), { 'data-copy': row.key }),
+						btn(row.key === 'password' || row.key === 'secret' ? 'btn-pri btn-xs' : 'btn-sec btn-xs', t('vault.copy'), () => copy(copyArg(row.key), label), { 'data-copy': row.key }),
 					]);
 				} else {
-					add(label, el('span', { class: `vt-grid-v${row.multiline ? ' is-multi' : ''}`, text: value }), [btn('btn-sec btn-xs', t('vault.copy'), () => copy(copyArg(row.key), label), { 'data-copy': row.key })]);
+					add(label, el('span', { class: `vt-grid-v${row.multiline ? ' is-multi' : ''}${row.mono ? ' vt-mono' : ''}`, 'data-field': row.key, text: value }), [btn('btn-sec btn-xs', t('vault.copy'), () => copy(copyArg(row.key), label), { 'data-copy': row.key })]);
 				}
 			}
 			(data.urls || []).forEach((u, i) => {
@@ -1414,6 +1510,18 @@
 				]);
 			});
 			if (grid.childNodes.length) out.push(grid);
+			// API key: the copy actions in one row (secret, key id, as environment variables)
+			if (data.type === 'apikey' && (fields.secret || fields.keyId)) {
+				const preset = VS.presetOf(data);
+				const sl = t(VS.apikeyLabel('secret', preset));
+				const kl = t(VS.apikeyLabel('keyId', preset));
+				out.push(el('div', { class: 'vt-form-acts vt-acts-left', id: 'vault-apikey-acts' }, [
+					fields.secret ? btn('btn-pri btn-sm', [icon('copy', 15), el('span', { text: t('vault.apikey.copyLabel', { label: sl }) })], () => copy(copyArg('secret'), sl), { id: 'vault-copy-secret' }) : null,
+					fields.keyId ? btn('btn-sec btn-sm', [icon('copy', 15), el('span', { text: t('vault.apikey.copyLabel', { label: kl }) })], () => copy(copyArg('keyId'), kl), { id: 'vault-copy-keyid' }) : null,
+					VS.envAvailable(data) ? btn('btn-sec btn-sm', [icon('terminal', 15), el('span', { text: t('vault.apikey.copyEnv') })], () => copy(copyArg('env'), t('vault.apikey.envLabel')), { id: 'vault-copy-env' }) : null,
+				]));
+				out.push(el('span', { class: 'vt-note-line', text: t('vault.apikey.clipNote') }));
+			}
 			// the Wi-Fi QR code (core vault.wifiQr builds the picture in main — the page never gets its text)
 			if (data.type === 'wifi' && VS.wifiShareable(data) && typeof api.wifiQr === 'function') out.push(wifiQrBlock(d, emergencyId));
 			if (data.notes) {
@@ -1545,7 +1653,8 @@
 			for (const v of [...h].sort((a, b) => b.rev - a.rev)) {
 				const rk = `h:${v.rev}`;
 				const shown = S.revealed.has(rk);
-				const pw = v.data && v.data.fields ? v.data.fields.password || '' : '';
+				const isKey = v.data && v.data.type === 'apikey';
+				const pw = v.data && v.data.fields ? (isKey ? v.data.fields.secret : v.data.fields.password) || '' : '';
 				const user = v.data && v.data.fields ? v.data.fields.username || v.data.fields.email || '' : '';
 				const meta = [VS.when(v.updatedAt, t, locale(), now()), v.device ? `„${v.device}“` : ''].filter(Boolean).join(' · ');
 				list.appendChild(el('div', { class: 'vt-row', style: 'align-items:flex-start;flex-direction:column;gap:8px' }, [
@@ -1554,7 +1663,7 @@
 					pw ? el('div', { class: 'vt-totp' }, [
 						el('span', { class: `vt-secret${shown ? ' is-shown' : ''}`, text: shown ? pw : VS.mask(pw) }),
 						el('button', { type: 'button', class: 'btn btn-ghost btn-xs btn-icon vt-ib', title: t(shown ? 'vault.conceal' : 'vault.reveal'), 'aria-label': t(shown ? 'vault.conceal' : 'vault.reveal'), on: { click: () => { if (shown) S.revealed.delete(rk); else S.revealed.add(rk); renderDetail(true); } } }, [icon(shown ? 'eyeOff' : 'eye', 16)]),
-						btn('btn-sec btn-xs', t('vault.copy'), () => copy({ text: pw }, t('vault.field.password'))),
+						btn('btn-sec btn-xs', t('vault.copy'), () => copy({ text: pw }, t(isKey ? VS.apikeyLabel('secret', VS.presetOf(v.data)) : 'vault.field.password'))),
 					]) : null,
 					writable ? btn('btn-sec btn-xs', t('vault.history.restore'), async () => {
 						const r = await call(api.save, { id: d.id, vaultId: d.vaultId, data: v.data });
@@ -1577,13 +1686,14 @@
 			return (w.find((v) => v.personal) || w[0] || {}).id || null;
 		}
 
-		async function startNew(type) {
+		async function startNew(type, preset) {
 			if (S.mode === 'edit' && !(await leaveEdit())) return;
 			if (S.sub !== 'list') { S.sub = 'list'; render(); }
 			S.selId = null;
 			S.detail = null;
 			S.totp = null;
-			S.draft = VS.emptyDraft(type, defaultVault());
+			S.detect = null;
+			S.draft = VS.emptyDraft(type, defaultVault(), type === 'apikey' ? { preset: preset || 'generic', today: VS.today(now()), custom: VS.presetCustom(preset || 'generic', t) } : {});
 			S.draftBase = JSON.parse(JSON.stringify(S.draft));
 			S.gen = null;
 			S.mode = 'edit';
@@ -1592,7 +1702,8 @@
 		}
 
 		function startEdit() {
-			if (!S.detail) return;
+			if (!S.detail || !VS.isKnown(S.detail.data && S.detail.data.type)) return;
+			S.detect = null;
 			S.draft = VS.draftFrom(S.detail);
 			S.draftBase = JSON.parse(JSON.stringify(S.draft));
 			S.gen = null;
@@ -1637,7 +1748,12 @@
 			form.appendChild(el('div', { class: 'vt-page-head' }, [el('h2', { class: 'disp', text: isNew ? t(`vault.newType.${dr.type}`) : t('vault.edit.title') })]));
 
 			// type (new entries) and vault
-			const types = el('select', { class: 'inp', id: 'vault-edit-type', on: { change: (e) => { dr.type = e.target.value; if (dr.type === 'login' && !dr.urls.length) dr.urls = ['']; buildEdit(); } } },
+			const types = el('select', { class: 'inp', id: 'vault-edit-type', on: { change: (e) => {
+				dr.type = e.target.value;
+				if (dr.type === 'login' && !dr.urls.length) dr.urls = [''];
+				if (dr.type === 'apikey' && !dr.fields.preset) { VS.applyPreset(dr, 'generic', t); dr.fields.remind = dr.fields.remind || String(VS.REMIND_DEFAULT); dr.fields.created = dr.fields.created || VS.today(now()); }
+				buildEdit();
+			} } },
 				VS.TYPES.map((tp) => el('option', { value: tp, text: t(`vault.type.${tp}`), selected: tp === dr.type ? true : null })));
 			const vaults = el('select', { class: 'inp', id: 'vault-edit-vault', disabled: isNew ? null : true, on: { change: (e) => { dr.vaultId = e.target.value; } } },
 				VS.writableVaults(S.vaults).map((v) => el('option', { value: v.id, text: names().get(v.id), selected: v.id === dr.vaultId ? true : null })));
@@ -1647,7 +1763,8 @@
 				field('vault-edit-vault', t('vault.field.vault'), vaults),
 			]));
 
-			for (const f of VS.FIELDS[dr.type]) {
+			if (dr.type === 'apikey') apikeyFields(form, dr, { field, text });
+			for (const f of dr.type === 'apikey' ? [] : VS.FIELDS[dr.type]) {
 				const id = `vault-edit-${f.key}`;
 				const label = t(f.totp ? 'vault.field.totpSecret' : `vault.field.${f.key}`);
 				const value = dr.fields[f.key] || '';
@@ -1725,7 +1842,11 @@
 					iconBtn('btn-ghost', 'close', t('vault.custom.remove'), () => { dr.custom.splice(i, 1); buildEdit(); }),
 				]));
 			});
-			custom.appendChild(btn('btn-ghost btn-sm', [icon('plus', 14), el('span', { text: t('vault.custom.add') })], () => { dr.custom.push({ name: '', value: '', secret: false }); buildEdit(); }, { id: 'vault-custom-add' }));
+			const addRow = el('div', { class: 'vt-form-acts vt-acts-left' }, [
+				btn('btn-ghost btn-sm', [icon('plus', 14), el('span', { text: t('vault.custom.add') })], () => { dr.custom.push({ name: '', value: '', secret: false }); buildEdit(); }, { id: 'vault-custom-add' }),
+				dr.type === 'apikey' ? btn('btn-ghost btn-sm', [icon('apikey', 14), el('span', { text: t('vault.apikey.form.addSecret') })], () => { dr.custom.push({ name: '', value: '', secret: true }); buildEdit(); }, { id: 'vault-custom-add-secret' }) : null,
+			]);
+			custom.appendChild(addRow);
 			form.appendChild(el('div', { class: 'field' }, [el('label', { text: t('vault.custom.title') }), custom]));
 
 			form.appendChild(err);
@@ -1756,10 +1877,311 @@
 			}
 		}
 
+		// ── API keys ─────────────────────────────────────────
+		/** „Neu“ › „API-Key / Secret“: which kind of key (the template) — then the form. */
+		function templateDialog() {
+			const rows = el('div', { class: 'card vt-rows vt-tpls', id: 'vault-templates' }, VS.PRESETS.map((p) => el('button', {
+				type: 'button', class: 'vt-row', 'data-preset': p, on: { click: () => { closeDialog(); startNew('apikey', p); } },
+			}, [
+				avatar(t(`vault.apikey.preset.${p}`), false, p === 'generic' ? 'apikey' : null),
+				el('span', { class: 'vt-row-tx' }, [
+					el('span', { class: 'vt-row-title', text: t(`vault.apikey.preset.${p}`) }),
+					el('span', { class: 'vt-row-sub', text: t(`vault.apikey.presetHint.${p}`) }),
+				]),
+			])));
+			dialog({
+				title: t('vault.apikey.tplTitle'),
+				body: [rows, el('p', { class: 'vt-hint', text: t('vault.apikey.tplTip') })],
+				actions: [{ label: t('vault.back'), cls: 'btn-ghost', run: () => closeDialog() }],
+			});
+		}
+
+		/** A secret input: one line (password field) or several (a private key: a text area shown as dots until revealed). */
+		function secretBox(id, value, label, multi, set) {
+			if (!multi) {
+				const p = pwInput({ id, 'aria-label': label, class: 'inp vt-mono' });
+				p.input.value = value;
+				p.input.addEventListener('input', (e) => set(e.target.value));
+				return p;
+			}
+			const input = el('textarea', { class: 'inp vt-mono vt-masked', id, rows: '4', spellcheck: 'false', autocomplete: 'off', 'aria-label': label, value, on: { input: (e) => set(e.target.value) } });
+			const toggle = el('button', { type: 'button', class: 'btn btn-sec btn-icon vt-ib', title: t('vault.reveal'), 'aria-label': t('vault.reveal'), 'aria-pressed': 'false' }, [icon('eye', 17)]);
+			toggle.addEventListener('click', () => {
+				const show = input.classList.contains('vt-masked');
+				input.classList.toggle('vt-masked', !show);
+				clear(toggle).appendChild(icon(show ? 'eyeOff' : 'eye', 17));
+				const l = t(show ? 'vault.conceal' : 'vault.reveal');
+				toggle.title = l;
+				toggle.setAttribute('aria-label', l);
+				toggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+			});
+			return { input, box: el('div', { class: 'vt-pw vt-pw-multi' }, [input, toggle]) };
+		}
+
+		/** „Läuft ab am“: a date, the reminder, quick choices (30 Tage / 90 Tage / 1 Jahr / Läuft nicht ab). */
+		function expiryInput(idBase, get, set, withRemind, remind) {
+			const date = el('input', { class: 'inp', type: 'date', id: `${idBase}-expires`, value: get() || '', on: { input: (e) => { set(VS.isoDay(e.target.value)); paint(); } } });
+			const quick = el('div', { class: 'seg', role: 'group', id: `${idBase}-quick`, 'aria-label': t('vault.apikey.form.expires') });
+			for (const [k] of VS.EXPIRY_QUICK) {
+				quick.appendChild(el('button', { type: 'button', 'data-quick': k, text: t(`vault.apikey.quick.${k}`), on: { click: () => { set(VS.quickExpiry(k, now())); date.value = get() || ''; paint(); } } }));
+			}
+			function paint() {
+				const on = VS.quickChoiceOf(get(), now());
+				for (const b of quick.querySelectorAll('button')) {
+					const x = b.getAttribute('data-quick') === on;
+					b.className = x ? 'on' : '';
+					b.setAttribute('aria-pressed', x ? 'true' : 'false');
+				}
+			}
+			paint();
+			const row = withRemind ? el('div', { class: 'vt-two' }, [date, el('select', {
+				class: 'inp', id: `${idBase}-remind`, 'aria-label': t('vault.apikey.form.remindLabel'), on: { change: (e) => remind.set(e.target.value) },
+			}, VS.REMIND.map((n) => el('option', { value: String(n), text: t(`vault.apikey.remind.${n}`), selected: VS.remindDays(remind.get()) === n ? true : null })))]) : date;
+			return { row, quick };
+		}
+
+		/** The fields of an API key in the form (after title, type and vault). */
+		function apikeyFields(form, dr, { field, text }) {
+			const f = dr.fields;
+			const preset = VS.presetOf(dr);
+			if (!dr.urls.length) dr.urls = [''];
+			const seg = el('div', { class: 'seg vt-preset', role: 'group', id: 'vault-edit-preset', 'aria-label': t('vault.apikey.presetLabel') }, VS.PRESETS.map((p) => el('button', {
+				type: 'button', 'data-preset': p, class: p === preset ? 'on' : '', 'aria-pressed': p === preset ? 'true' : 'false', text: t(`vault.apikey.preset.${p}`),
+				on: { click: () => { VS.applyPreset(dr, p, t); buildEdit(); } },
+			})));
+			form.appendChild(el('div', { class: 'field' }, [el('label', { text: t('vault.apikey.presetLabel') }), seg, el('span', { class: 'vt-hint', text: t('vault.apikey.presetNote') })]));
+
+			const service = text('vault-edit-service', f.service || '', (v) => { f.service = v; });
+			form.appendChild(field('vault-edit-service', t('vault.apikey.form.service'), service, [el('span', { class: 'vt-hint', text: t('vault.apikey.form.serviceHint') })]));
+
+			// the secret: formats recognised in main (core detectSecret) fill „Dienst“, the template, the environment
+			const sl = t(VS.apikeyLabel('secret', preset));
+			const hint = el('span', { class: 'vt-hint', id: 'vault-edit-secret-hint', 'aria-live': 'polite' });
+			const paintHint = () => {
+				const h = S.detect && S.detect.value === (f.secret || '') ? S.detect.hint : null;
+				hint.textContent = h ? h.text : '';
+				hint.className = `vt-hint${h ? (h.cls === 'is-good' ? ' vt-hint-ok' : ' vt-hint-warn') : ''}`;
+				hint.hidden = !h;
+			};
+			let timer = null;
+			const focusSecret = () => {
+				const n = document.getElementById('vault-edit-secret');
+				if (!n) return;
+				n.focus();
+				try { n.setSelectionRange(n.value.length, n.value.length); } catch { /* not a text field */ }
+			};
+			const detect = async (value) => {
+				if (!value.trim() || typeof api.detectSecret !== 'function') { S.detect = null; paintHint(); return; }
+				const r = await call(api.detectSecret, value);
+				if (S.draft !== dr || (dr.fields.secret || '') !== value) return;
+				const match = r.ok ? r.match : null;
+				const filled = VS.applyDetection(dr, match, t);
+				S.detect = { value, hint: VS.detectHint(t, match, filled) };
+				// „Dienst“, the template or the environment filled in: the form again (labels may change), the caret stays at the end
+				if (filled.length) { buildEdit(); focusSecret(); return; }
+				paintHint();
+			};
+			const sb = secretBox('vault-edit-secret', f.secret || '', sl, preset === 'ssh' || /\n/.test(f.secret || ''), (v) => {
+				f.secret = v;
+				clearTimeout(timer);
+				timer = setTimeout(() => detect(v), 250);
+			});
+			// a pasted key of several lines (PEM) needs the text area: a password field would drop the line breaks
+			if (sb.input.tagName === 'INPUT') {
+				sb.input.addEventListener('paste', (e) => {
+					const x = e.clipboardData ? e.clipboardData.getData('text') : '';
+					if (!/\n/.test(x.trim())) return;
+					e.preventDefault();
+					f.secret = x.trim();
+					buildEdit();
+					focusSecret();
+					detect(f.secret);
+				});
+			}
+			const extra = [hint];
+			if (preset === 'generic' || preset === 'github-actions') {
+				sb.box.appendChild(btn('btn-sec btn-sm', [icon('dice', 15), el('span', { text: t('vault.apikey.gen.title') })], () => toggleGen('secret', { format: 'hex', bytes: 32 }), { id: 'vault-gen-toggle', 'aria-expanded': S.gen && S.gen.field === 'secret' ? 'true' : 'false' }));
+				if (S.gen && S.gen.field === 'secret') extra.push(genPanel(sb.input));
+			}
+			form.appendChild(field('vault-edit-secret', sl, sb.box, extra));
+			paintHint();
+
+			const envSel = el('select', { class: 'inp', id: 'vault-edit-environment', on: { change: (e) => { if (e.target.value) f.environment = e.target.value; else delete f.environment; } } },
+				[el('option', { value: '', text: t('vault.apikey.form.envNone') })].concat(VS.ENVIRONMENTS.map((x) => el('option', { value: x, text: VS.envLabel(t, x), selected: f.environment === x ? true : null }))));
+			const kOwn = VS.apikeyLabel('keyId', preset);
+			const kl = t(kOwn === 'vault.field.keyId' ? 'vault.apikey.form.keyId' : kOwn);
+			const keyId = preset === 'ssh'
+				? el('textarea', { class: 'inp vt-mono', id: 'vault-edit-keyId', rows: '2', spellcheck: 'false', value: f.keyId || '', placeholder: t('vault.apikey.form.optional'), on: { input: (e) => { f.keyId = e.target.value; } } })
+				: text('vault-edit-keyId', f.keyId || '', (v) => { f.keyId = v; }, { placeholder: t('vault.apikey.form.optional'), class: 'inp vt-mono' });
+			form.appendChild(el('div', { class: 'vt-form-row' }, [field('vault-edit-environment', t('vault.field.environment'), envSel), field('vault-edit-keyId', kl, keyId)]));
+
+			form.appendChild(field('vault-edit-scopes', t('vault.apikey.form.scopes'), text('vault-edit-scopes', f.scopes || '', (v) => { f.scopes = v; }, { placeholder: t('vault.apikey.form.scopesPh') }), [el('span', { class: 'vt-hint', text: t('vault.apikey.form.scopesHint') })]));
+
+			const ex = expiryInput('vault-edit', () => f.expires, (v) => { if (v) f.expires = v; else delete f.expires; }, true, { get: () => f.remind, set: (v) => { f.remind = v; } });
+			form.appendChild(el('div', { class: 'field' }, [el('label', { for: 'vault-edit-expires', text: t('vault.apikey.form.expires') }), ex.row, ex.quick, el('span', { class: 'vt-hint', text: t('vault.apikey.form.expiresHint') })]));
+
+			const created = el('input', { class: 'inp', type: 'date', id: 'vault-edit-created', value: f.created || '', on: { input: (e) => { const d = VS.isoDay(e.target.value); if (d) f.created = d; else delete f.created; } } });
+			const eOwn = VS.apikeyLabel('envName', preset);
+			form.appendChild(el('div', { class: 'vt-form-row' }, [
+				field('vault-edit-created', t('vault.apikey.form.created'), created),
+				field('vault-edit-envName', t(eOwn === 'vault.field.envName' ? 'vault.apikey.form.envName' : eOwn), text('vault-edit-envName', f.envName || '', (v) => { f.envName = v; }, { placeholder: t('vault.apikey.form.envNamePh'), class: 'inp vt-mono' })),
+			]));
+
+			const box = el('div', { class: 'vt-list-edit' });
+			dr.urls.forEach((u, i) => {
+				box.appendChild(el('div', { class: 'field-row' }, [
+					text(`vault-edit-url-${i}`, u, (v) => { dr.urls[i] = v; }, { placeholder: t('vault.apikey.form.urlPh'), 'aria-label': t('vault.field.url') }),
+					dr.urls.length > 1 ? iconBtn('btn-ghost', 'close', t('vault.removeUrl'), () => { dr.urls.splice(i, 1); buildEdit(); }) : null,
+				]));
+			});
+			box.appendChild(btn('btn-ghost btn-sm', [icon('plus', 14), el('span', { text: t('vault.addUrl') })], () => { dr.urls.push(''); buildEdit(); }));
+			form.appendChild(el('div', { class: 'field' }, [el('label', { text: t('vault.field.urls') }), box, el('span', { class: 'vt-hint', text: t('vault.apikey.form.urlHint') })]));
+		}
+
+		/** „Erinnerung ausschalten“ of an expired API key (remind "0"). */
+		async function remindOff(d) {
+			const data = JSON.parse(JSON.stringify(d.data));
+			data.fields = { ...data.fields, remind: '0' };
+			const r = await call(api.save, { id: d.id, vaultId: d.vaultId, data });
+			if (!r.ok) { fail(r); return; }
+			toast(t('vault.apikey.expiry.remindOffDone'), 'success');
+			loadDetail(d.id, true);
+		}
+
+		/** „Schlüssel erneuert?“: the new value, a new expiry; „Zuletzt rotiert“ = today, the old value stays in the history. */
+		function rotateDialog(d) {
+			const data = d.data;
+			const preset = VS.presetOf(data);
+			const label = t(VS.apikeyLabel('secret', preset));
+			const old = String((data.fields || {}).secret || '');
+			let value = '';
+			let expires = VS.quickExpiry('d90', now());
+			let timer = null;
+			const hint = el('span', { class: 'vt-hint', id: 'vault-rotate-hint', hidden: true });
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const check = (v) => {
+				clearTimeout(timer);
+				timer = setTimeout(async () => {
+					if (!v.trim()) { hint.hidden = true; return; }
+					const same = v === old;
+					let what = '';
+					if (!same && typeof api.detectSecret === 'function') {
+						const r = await call(api.detectSecret, v);
+						if (value !== v) return;
+						const m = r.ok ? r.match : null;
+						if (m && m.kind && !/^aws-(temp-)?key-id$/.test(m.kind)) what = m.preset !== 'generic' ? t(`vault.apikey.preset.${m.preset}`) : m.service;
+					}
+					hint.textContent = same ? t('vault.apikey.rotate.same') : what ? t('vault.apikey.rotate.differsKind', { what }) : t('vault.apikey.rotate.differs');
+					hint.className = `vt-hint ${same ? 'vt-hint-warn' : 'vt-hint-ok'}`;
+					hint.hidden = false;
+				}, 250);
+			};
+			const sb = secretBox('vault-rotate-secret', '', label, preset === 'ssh' || /\n/.test(old), (v) => { value = v; check(v); });
+			const ex = expiryInput('vault-rotate', () => expires, (v) => { expires = v; }, false);
+			const dl = dialog({
+				title: t('vault.apikey.rotate.title'),
+				sub: t('vault.apikey.rotate.text', { title: data.title || '' }),
+				body: [
+					el('div', { class: 'field' }, [el('label', { for: 'vault-rotate-secret', text: t('vault.apikey.rotate.newLabel', { label }) }), sb.box, hint]),
+					el('div', { class: 'field' }, [el('label', { for: 'vault-rotate-expires', text: t('vault.apikey.form.expires') }), ex.row, ex.quick]),
+					el('span', { class: 'vt-hint', text: t('vault.apikey.rotate.note', { date: VS.dayText(VS.today(now()), locale()) }) }),
+					err,
+				],
+				actions: [
+					{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => closeDialog() },
+					{ id: 'save', label: t('vault.save'), cls: 'btn-pri', run: async () => {
+						if (!value.trim()) { err.textContent = t('vault.err.invalid'); return; }
+						dl.buttons.save.disabled = true;
+						const r = await call(api.save, { id: d.id, vaultId: d.vaultId, data: VS.rotated(data, value, expires, now()) });
+						dl.buttons.save.disabled = false;
+						if (!r.ok) { err.textContent = VS.errorText(r, t); return; }
+						closeDialog();
+						toast(t('vault.apikey.rotate.done'), 'success');
+						S.revealed.clear();
+						loadDetail(d.id, true);
+					} },
+				],
+			});
+			dl.el.id = 'vault-rotate-dialog';
+		}
+
+		/** „In API-Key umwandeln“: what main found in the note (values masked) → new API keys, or the note itself. */
+		async function convertDialog(d) {
+			const r = await call(api.noteSecrets, d.id);
+			if (!r.ok) { fail(r); return; }
+			const found = Array.isArray(r.found) ? r.found : [];
+			if (!found.length) { toast(t('vault.apikey.notes.none'), 'info'); return; }
+			const picks = found.map((x) => ({ index: x.index, on: true, title: String(x.title || x.service || ''), service: String(x.service || ''), known: !!(x.kind && x.service) }));
+			let mode = 'new';
+			let remove = true;
+			const count = () => picks.filter((p) => p.on).length;
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const preview = el('div', { class: 'vt-preview', id: 'vault-convert-list' });
+			found.forEach((x, i) => {
+				const p = picks[i];
+				const pairs = [
+					[t('vault.field.title'), el('input', { class: 'inp', value: p.title, 'aria-label': t('vault.field.title'), on: { input: (e) => { p.title = e.target.value; } } })],
+					[t('vault.field.service'), p.known ? el('span', { text: t('vault.apikey.notes.recognized', { service: x.service }) }) : el('input', { class: 'inp', value: p.service, 'aria-label': t('vault.field.service'), on: { input: (e) => { p.service = e.target.value; } } })],
+					[t(VS.apikeyLabel('secret', x.preset)), el('span', { class: 'vt-mono', text: String(x.masked || '') })],
+				];
+				if (x.envName) pairs.push([t('vault.field.envName'), el('span', { class: 'vt-mono', text: x.envName })]);
+				if (x.expires) pairs.push([t('vault.field.expires'), el('span', null, [VS.dayText(x.expires, locale()), ' ', el('span', { class: 'vt-hint', text: t('vault.apikey.notes.fromLine') })])]);
+				preview.appendChild(el('div', { class: 'vt-prow', 'data-index': String(x.index) }, [
+					el('input', { type: 'checkbox', checked: true, 'aria-label': p.title || x.service || String(i + 1), on: { change: (e) => { p.on = e.target.checked; paint(); } } }),
+					el('dl', { class: 'vt-map' }, pairs.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', null, [v])])),
+				]));
+			});
+			const bReplace = el('button', { type: 'button', 'data-mode': 'replace', on: { click: () => { if (count() === 1) { mode = 'replace'; paint(); } } } });
+			const bNew = el('button', { type: 'button', 'data-mode': 'new', on: { click: () => { mode = 'new'; paint(); } } });
+			const modeSeg = el('div', { class: 'seg', role: 'group', id: 'vault-convert-mode' }, [bReplace, bNew]);
+			const removeRow = el('label', { class: 'vt-check', id: 'vault-convert-remove' }, [
+				el('input', { type: 'checkbox', checked: true, on: { change: (e) => { remove = e.target.checked; } } }),
+				el('span', null, [t('vault.apikey.notes.remove'), el('span', { class: 'vt-note-line', text: ` ${t('vault.apikey.notes.removeHint')}` })]),
+			]);
+			const dl = dialog({
+				title: t('vault.apikey.notes.title'),
+				sub: t('vault.apikey.notes.intro', { title: d.data.title || '' }),
+				body: [modeSeg, preview, el('p', { class: 'vt-hint', text: t('vault.apikey.notes.rest', { vault: names().get(d.vaultId) || '' }) }), removeRow, err],
+				actions: [
+					{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => closeDialog() },
+					{ id: 'go', label: '', cls: 'btn-pri', run: () => go() },
+				],
+			});
+			dl.el.id = 'vault-convert-dialog';
+			dl.el.classList.add('vt-dialog-wide');
+			function paint() {
+				const n = count();
+				if (mode === 'replace' && n !== 1) mode = 'new';
+				bReplace.textContent = t('vault.apikey.notes.replace');
+				bReplace.disabled = n !== 1;
+				bNew.textContent = VS.plural(t, 'vault.apikey.notes.createN', Math.max(n, 1));
+				for (const [b, m] of [[bReplace, 'replace'], [bNew, 'new']]) { b.className = mode === m ? 'on' : ''; b.setAttribute('aria-pressed', mode === m ? 'true' : 'false'); }
+				removeRow.hidden = mode === 'replace';
+				dl.buttons.go.textContent = mode === 'replace' ? t('vault.apikey.notes.goReplace') : VS.plural(t, 'vault.apikey.notes.go', Math.max(n, 1));
+				dl.buttons.go.disabled = n === 0;
+			}
+			paint();
+			async function go() {
+				const chosen = picks.filter((p) => p.on);
+				if (!chosen.length) return;
+				dl.buttons.go.disabled = true;
+				err.textContent = '';
+				const res = await call(api.convertNote, d.id, {
+					mode, remove,
+					picks: chosen.map((p) => ({ index: p.index, ...(p.title.trim() ? { title: p.title.trim() } : {}), ...(p.known ? {} : { service: p.service.trim() }) })),
+				});
+				if (!res.ok) { err.textContent = VS.errorText(res, t); dl.buttons.go.disabled = false; return; }
+				closeDialog();
+				toast(mode === 'replace' ? t('vault.apikey.notes.doneReplace') : VS.plural(t, 'vault.apikey.notes.done', Number(res.created) || chosen.length), 'success');
+				S.revealed.clear();
+				loadDetail(d.id, true);
+			}
+		}
+
 		// ── Generator ────────────────────────────────────────
-		function toggleGen(fieldKey) {
+		function toggleGen(fieldKey, extra) {
 			if (S.gen && S.gen.field === fieldKey) S.gen = null;
-			else S.gen = { field: fieldKey, opts: { words: false, length: 20, upper: true, digits: true, symbols: true, avoidAmbiguous: false, wordCount: 4 }, value: '', res: null };
+			else S.gen = { field: fieldKey, opts: { words: false, length: 20, upper: true, digits: true, symbols: true, avoidAmbiguous: false, wordCount: 4, format: 'chars', bytes: 32, ...(extra || {}) }, value: '', res: null, bits: 0 };
 			buildEdit();
 			if (S.gen && !S.gen.value) generate();
 		}
@@ -1771,11 +2193,21 @@
 			if (S.gen !== g) return;
 			if (!r.ok) { fail(r); return; }
 			g.value = r.password;
-			g.res = { ok: true, strength: r.strength, words: g.opts.words ? g.opts.wordCount : 0 };
+			g.bits = Number(r.bits) || 0;
+			g.res = { ok: true, strength: r.strength, words: g.opts.words && g.opts.format === 'chars' ? g.opts.wordCount : 0 };
 			if (refs.genOut) {
 				refs.genOut.textContent = g.value;
 				refs.genMeter.set(g.res, g.value);
+				if (refs.genBits) refs.genBits.textContent = t('vault.apikey.gen.bits', { bits: g.bits, chars: g.value.length });
 			}
+		}
+
+		function useGen(target) {
+			if (!S.gen || !S.gen.value) return;
+			S.draft.fields[S.gen.field] = S.gen.value;
+			target.value = S.gen.value;
+			S.gen = null;
+			buildEdit();
 		}
 
 		function genPanel(target) {
@@ -1785,9 +2217,33 @@
 			refs.genMeter = meter();
 			if (g.res) refs.genMeter.set(g.res, g.value);
 			const mode = el('div', { class: 'seg', role: 'group', 'aria-label': t('vault.gen.title') });
-			for (const [words, key] of [[false, 'vault.gen.random'], [true, 'vault.gen.words']]) {
-				mode.appendChild(el('button', { type: 'button', class: o2.words === words ? 'on' : '', 'aria-pressed': o2.words === words ? 'true' : 'false', text: t(key), on: { click: () => { o2.words = words; buildEdit(); generate(); } } }));
+			// an API key's own secret: also random bytes as hex / base64url
+			const bytesToo = g.field === 'secret';
+			const modes = [['chars', false, 'vault.gen.random'], ['chars', true, 'vault.gen.words']].concat(bytesToo ? [['hex', false, 'vault.apikey.gen.hex'], ['base64url', false, 'vault.apikey.gen.b64']] : []);
+			for (const [format, words, key] of modes) {
+				const on = o2.format === format && (format !== 'chars' || o2.words === words);
+				mode.appendChild(el('button', { type: 'button', 'data-format': format === 'chars' && words ? 'words' : format, class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', text: t(key), on: { click: () => { o2.format = format; o2.words = words; buildEdit(); generate(); } } }));
 			}
+			if (o2.format !== 'chars') {
+				const lenB = el('span', { text: t('vault.apikey.gen.bytes', { count: o2.bytes }) });
+				refs.genBits = el('span', { class: 'vt-hint', id: 'vault-gen-bits', text: g.value ? t('vault.apikey.gen.bits', { bits: g.bits, chars: g.value.length }) : '' });
+				return el('div', { class: 'vt-gen', id: 'vault-gen' }, [
+					mode,
+					refs.genOut,
+					refs.genMeter.el,
+					refs.genBits,
+					el('div', { class: 'vt-gen-len' }, [lenB, el('input', {
+						type: 'range', min: '16', max: '64', value: String(o2.bytes), 'aria-label': t('vault.apikey.gen.bytes', { count: o2.bytes }),
+						on: { input: (e) => { o2.bytes = Number(e.target.value); lenB.textContent = t('vault.apikey.gen.bytes', { count: o2.bytes }); generate(); } },
+					})]),
+					el('span', { class: 'vt-hint', text: t('vault.apikey.gen.hint') }),
+					el('div', { class: 'vt-form-acts' }, [
+						btn('btn-ghost btn-sm', [icon('refresh', 14), el('span', { text: t('vault.gen.again') })], () => generate()),
+						btn('btn-pri btn-sm', t('vault.gen.use'), () => useGen(target), { id: 'vault-gen-use' }),
+					]),
+				]);
+			}
+			refs.genBits = null;
 			const lenVal = el('b', { text: String(o2.words ? o2.wordCount : o2.length) });
 			const range = el('input', {
 				type: 'range', min: o2.words ? '3' : '8', max: o2.words ? '8' : '64', value: String(o2.words ? o2.wordCount : o2.length), 'aria-label': t(o2.words ? 'vault.gen.wordCount' : 'vault.gen.length'),
@@ -1802,13 +2258,7 @@
 				o2.words ? null : el('div', { class: 'vt-gen-opts' }, [opt('upper', 'vault.gen.upper'), opt('digits', 'vault.gen.digits'), opt('symbols', 'vault.gen.symbols'), opt('avoidAmbiguous', 'vault.gen.ambiguous')]),
 				el('div', { class: 'vt-form-acts' }, [
 					btn('btn-ghost btn-sm', [icon('refresh', 14), el('span', { text: t('vault.gen.again') })], () => generate()),
-					btn('btn-pri btn-sm', t('vault.gen.use'), () => {
-						if (!S.gen || !S.gen.value) return;
-						S.draft.fields[S.gen.field] = S.gen.value;
-						target.value = S.gen.value;
-						S.gen = null;
-						buildEdit();
-					}, { id: 'vault-gen-use' }),
+					btn('btn-pri btn-sm', t('vault.gen.use'), () => useGen(target), { id: 'vault-gen-use' }),
 				]),
 			]);
 		}

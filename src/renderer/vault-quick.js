@@ -1,7 +1,7 @@
 /**
  * GateControl -- Vault quick search window (Strg+Alt+P, mockup W2)
  *
- * Type to search; Enter copies the password (a 2FA-only entry: its code),
+ * Type to search; Enter copies the password (an API key: its secret; a 2FA-only entry: its code),
  * Strg+B the user name, Strg+T the 2FA code, Strg+O opens the website,
  * ↑ / ↓ move, Esc closes. While Vault is locked Windows Hello is asked
  * right away when it is on (Enter on the empty field asks again), the field
@@ -103,7 +103,7 @@
 			const av = el('span', `vt-av vt-t${VS.tone(h.title)}`, VS.letter(h.title));
 			av.setAttribute('aria-hidden', 'true');
 			const tx = el('span', 'vt-row-tx');
-			tx.append(el('span', 'vt-row-title', h.title || '…'), el('span', 'vt-row-sub', [VS.rowSub(h), S.names.get(h.vaultId)].filter(Boolean).join(' · ')));
+			tx.append(el('span', 'vt-row-title', h.title || '…'), el('span', 'vt-row-sub', [VS.entrySub(h, t), S.names.get(h.vaultId)].filter(Boolean).join(' · ')));
 			row.append(av, tx);
 			const code = S.codes.get(h.id);
 			if (h.hasTotp && code && code.code) row.appendChild(el('span', 'vq-code', VS.prettyCode(code.code)));

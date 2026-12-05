@@ -3,7 +3,9 @@
  *
  * Pure helpers for the page "Vault" (plugin gatecontrol-vault, the end-to-end
  * encrypted password manager) and its quick search window (Strg+Alt+P):
- * the fields of the six entry types, list filters and sections, the quick
+ * the fields of the seven entry types (API keys: presets, expiry, formats
+ * recognised in main), the read-only view of a later version's types, list
+ * filters and sections, the quick
  * search ranking and its keys, letter avatars, header / footer texts, the
  * edit draft (entry JSON v1 ↔ form), strength, error texts, emergency access
  * texts, roles, the import summary and where a push message leads. Loaded as
@@ -22,7 +24,12 @@
 })(typeof self !== 'undefined' ? self : this, function () {
 	'use strict';
 
-	const TYPES = ['login', 'totp', 'note', 'card', 'wifi', 'identity'];
+	const TYPES = ['login', 'totp', 'note', 'card', 'wifi', 'identity', 'apikey'];
+	const PRESETS = ['generic', 'github-token', 'github-actions', 'aws', 'oauth', 'ssh'];
+	const ENVIRONMENTS = ['production', 'staging', 'test', 'development'];
+	const REMIND = [0, 7, 14, 30];
+	const REMIND_DEFAULT = 14;
+	const EXPIRY_QUICK = [['d30', 30], ['d90', 90], ['y1', 365], ['never', 0]];
 	const ROLES = ['read', 'write', 'manage'];
 	const AUTO_LOCK = [0, 1, 5, 15, 60];
 	const WAIT_CHOICES = [24, 48, 168, 336, 720];
@@ -47,6 +54,12 @@
 		card: [{ key: 'holder' }, { key: 'number', secret: true }, { key: 'expiry' }, { key: 'cvc', secret: true }, { key: 'pin', secret: true }],
 		wifi: [{ key: 'ssid' }, { key: 'password', secret: true }, { key: 'security' }, { key: 'hidden', check: true }],
 		identity: [{ key: 'name' }, { key: 'email' }, { key: 'phone' }, { key: 'address', multiline: true }, { key: 'birthday' }],
+		// API key: `preset` and `remind` are not rows (the template, the reminder days of `expires`)
+		apikey: [
+			{ key: 'service' }, { key: 'environment', env: true }, { key: 'keyId', mono: true }, { key: 'secret', secret: true, multiline: true },
+			{ key: 'envName', mono: true }, { key: 'scopes', chips: true }, { key: 'expires', date: true, expiry: true },
+			{ key: 'created', date: true }, { key: 'rotated', date: true },
+		],
 	};
 
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
@@ -167,13 +180,30 @@
 		return parts.join(' · ');
 	}
 
+	/** A type this version shows and edits (else a later version's entry: read-only, every field masked). */
+	const isKnown = (type) => TYPES.includes(type);
+
+	/** Label of an API key's environment ('' when none / unknown). */
+	const envLabel = (t, env) => (ENVIRONMENTS.includes(env) ? t(`vault.apikey.env.${env}`) : '');
+
+	/**
+	 * Second line of a list row with the type in view: an API key 'AWS · Produktion · AKIA…WXYZ', a later version's
+	 * entry 'Unbekannte Art – nur lesen', else rowSub().
+	 */
+	function entrySub(e, t) {
+		if (!e) return '';
+		if (e.known === false || (e.type && !isKnown(e.type))) return t('vault.unknown.row');
+		if (e.type === 'apikey') return [str(e.service), envLabel(t, e.environment), str(e.keyIdHint)].filter(Boolean).join(' · ') || str(e.envName);
+		return rowSub(e);
+	}
+
 	const fold = (s) => str(s).toLocaleLowerCase('de-DE').normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 	/** Does a summary match the search text (every word in title, sub, user name, host or a web address)? */
 	function matches(e, query) {
 		const words = fold(query).split(/\s+/).filter(Boolean);
 		if (!words.length) return true;
-		const hay = fold([e.title, e.subtitle, e.username, e.host, ...(Array.isArray(e.urls) ? e.urls : []), ...(Array.isArray(e.tags) ? e.tags : [])].join('\n'));
+		const hay = fold([e.title, e.subtitle, e.username, e.host, e.service, e.envName, ...(Array.isArray(e.urls) ? e.urls : []), ...(Array.isArray(e.tags) ? e.tags : [])].join('\n'));
 		return words.every((w) => hay.includes(w));
 	}
 
@@ -304,8 +334,8 @@
 
 	/**
 	 * What an action does with a hit: { kind: 'copy', field } | { kind: 'open', url }
-	 * | null (the hit has nothing for it). Enter copies the password, a 2FA-only
-	 * entry its code, otherwise the user name.
+	 * | null (the hit has nothing for it). Enter copies the password (an API
+	 * key's secret), a 2FA-only entry its code, otherwise the user name.
 	 */
 	function quickCommand(action, hit) {
 		if (!hit) return null;
@@ -313,6 +343,7 @@
 		switch (action) {
 			case 'password':
 				if (hit.hasPassword) return { kind: 'copy', field: 'password' };
+				if (hit.type === 'apikey' && hit.hasSecret) return { kind: 'copy', field: 'secret' };
 				if (hit.hasTotp) return { kind: 'copy', field: 'totp' };
 				if (hit.username) return { kind: 'copy', field: 'username' };
 				return null;
@@ -354,11 +385,21 @@
 	function detailRows(entry) {
 		const data = (entry && entry.data) || {};
 		const fields = isObj(data.fields) ? data.fields : {};
-		const type = TYPES.includes(data.type) ? data.type : 'note';
+		// a later version's type: every field masked, its own key as the label (rawLabel), nothing lost
+		if (!isKnown(data.type)) {
+			return Object.keys(fields).sort().filter((k) => str(fields[k])).map((k) => ({ key: k, label: k, rawLabel: true, secret: true, multiline: true, copy: k }));
+		}
+		const type = data.type;
+		const preset = presetOf(data);
 		const rows = [];
 		for (const f of FIELDS[type]) {
 			if (!str(fields[f.key])) continue;
 			if (f.check) { if (fieldOn(fields[f.key])) rows.push({ key: f.key, label: fieldLabel(f.key), check: true }); continue; }
+			if (type === 'apikey') {
+				const copy = f.env || f.chips || f.date ? null : f.key;
+				rows.push({ key: f.key, label: apikeyLabel(f.key, preset), secret: !!f.secret, multiline: !!f.multiline, mono: !!f.mono, env: !!f.env, chips: !!f.chips, date: !!f.date, expiry: !!f.expiry, copy });
+				continue;
+			}
 			rows.push({ key: f.key, label: fieldLabel(f.key), secret: !!f.secret, totp: !!f.totp, multiline: !!f.multiline, copy: f.key });
 		}
 		// identity: e-mail as user name of the type 'login' is not repeated
@@ -388,10 +429,19 @@
 
 	// ── Edit draft ───────────────────────────────────────────
 
-	/** A new entry's draft (title from a 2FA link's label when given). */
-	function emptyDraft(type, vaultId) {
+	/**
+	 * A new entry's draft. An API key: opts.preset (the template), opts.today (ISO day → „Erstellt am“), opts.custom
+	 * (the template's suggested extra fields, presetCustom()).
+	 */
+	function emptyDraft(type, vaultId, opts = {}) {
 		const tp = TYPES.includes(type) ? type : 'login';
-		return { id: null, vaultId: vaultId || null, type: tp, title: '', fav: false, notes: '', urls: tp === 'login' ? [''] : [], apps: [], fields: {}, custom: [], extra: {} };
+		const d = { id: null, vaultId: vaultId || null, type: tp, title: '', fav: false, notes: '', urls: tp === 'login' ? [''] : [], apps: [], fields: {}, custom: [], extra: {} };
+		if (tp === 'apikey') {
+			d.fields = { preset: PRESETS.includes(opts.preset) ? opts.preset : 'generic', remind: String(REMIND_DEFAULT) };
+			if (isoDay(opts.today)) d.fields.created = isoDay(opts.today);
+			d.custom = Array.isArray(opts.custom) ? opts.custom.map((c) => ({ ...c })) : [];
+		}
+		return d;
 	}
 
 	const KNOWN = new Set(['v', 'type', 'title', 'fav', 'notes', 'urls', 'apps', 'fields', 'custom', 'match']);
@@ -414,7 +464,8 @@
 		const d = (entry && entry.data) || {};
 		const extra = {};
 		for (const [k, v] of Object.entries(d)) if (!KNOWN.has(k)) extra[k] = v;
-		const type = TYPES.includes(d.type) ? d.type : 'login';
+		// a later version's type stays (draftError refuses it: such an entry is never saved here)
+		const type = TYPES.includes(d.type) ? d.type : str(d.type) || 'login';
 		const urls = Array.isArray(d.urls) ? d.urls.map(str) : [];
 		const out = {
 			id: entry && entry.id ? entry.id : null,
@@ -452,7 +503,9 @@
 		out.urls = (d.urls || []).map((u) => str(u).trim()).filter(Boolean);
 		out.apps = (d.apps || []).map((u) => str(u).trim()).filter(Boolean);
 		out.fields = fields;
-		out.custom = (d.custom || []).map((c) => ({ name: str(c.name).trim(), value: str(c.value), secret: c.secret === true }))
+		// a template's suggested field (tpl) left empty is not kept
+		out.custom = (d.custom || []).filter((c) => !(c.tpl && str(c.value) === ''))
+			.map((c) => ({ name: str(c.name).trim(), value: str(c.value), secret: c.secret === true }))
 			.filter((c) => c.name !== '' || c.value !== '');
 		if (d.match !== undefined && d.match !== null && d.match !== 'domain') out.match = d.match;
 		return out;
@@ -479,6 +532,241 @@
 		// a scheme (javascript:, file:, mailto: …) is not opened; 'nas.local:5000' is a host with a port
 		if (/^[a-z][a-z0-9+.-]*:(?!\d+(\/|$))/i.test(u)) return null;
 		return /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(u) ? `https://${u}` : null;
+	}
+
+	// ── API keys ─────────────────────────────────────────────
+	// The same rules as core utils/vault.js (isoDay, expiryInfo, envText, remindDays).
+
+	const PRESET_LABELS = {
+		'github-token': { secret: 'token' },
+		'github-actions': { secret: 'value', envName: 'secretName' },
+		aws: { secret: 'awsSecret', keyId: 'awsKeyId' },
+		oauth: { secret: 'clientSecret', keyId: 'clientId' },
+		ssh: { secret: 'privateKey', keyId: 'publicKey' },
+	};
+	// extra fields a template suggests (custom, left out when empty)
+	const PRESET_CUSTOM = {
+		'github-actions': [{ key: 'repo', secret: false }],
+		aws: [{ key: 'region', secret: false }],
+		oauth: [{ key: 'redirect', secret: false }],
+		ssh: [{ key: 'passphrase', secret: true }],
+	};
+
+	/** The template of an API key ('generic' when none / unknown). */
+	const presetOf = (data) => {
+		const p = data && isObj(data.fields) ? str(data.fields.preset) : '';
+		return PRESETS.includes(p) ? p : 'generic';
+	};
+
+	/** Label key of an API key's field: the template's name ("Access Key ID", "Token") or the plain one. */
+	function apikeyLabel(key, preset) {
+		const own = PRESET_LABELS[preset] && PRESET_LABELS[preset][key];
+		return own ? `vault.apikey.f.${own}` : fieldLabel(key);
+	}
+
+	/** The template's suggested extra fields for a new API key: [{ name, value: '', secret, tpl: true }]. */
+	function presetCustom(preset, t) {
+		return (PRESET_CUSTOM[preset] || []).map((c) => ({ name: t(`vault.apikey.custom.${c.key}`), value: '', secret: c.secret, tpl: true }));
+	}
+
+	/** Another template for a draft: its labels; a new entry's empty suggested fields are swapped for the new ones. */
+	function applyPreset(draft, preset, t) {
+		const p = PRESETS.includes(preset) ? preset : 'generic';
+		draft.fields.preset = p;
+		if (!draft.id) draft.custom = draft.custom.filter((c) => !(c.tpl && str(c.value) === '')).concat(presetCustom(p, t));
+		return draft;
+	}
+
+	/**
+	 * What main recognised in a pasted value ({ preset, service, kind, environment? }) → the draft: an empty
+	 * „Dienst“, the template while still „Allgemein“, an empty environment. → the keys it filled.
+	 */
+	function applyDetection(draft, match, t) {
+		const filled = [];
+		if (!match || !draft || draft.type !== 'apikey') return filled;
+		const f = draft.fields;
+		if (match.service && !str(f.service).trim()) { f.service = match.service; filled.push('service'); }
+		if (match.preset && match.preset !== 'generic' && presetOf(draft) === 'generic') { applyPreset(draft, match.preset, t); filled.push('preset'); }
+		if (match.environment && ENVIRONMENTS.includes(match.environment) && !str(f.environment)) { f.environment = match.environment; filled.push('environment'); }
+		return filled;
+	}
+
+	/** The hint below the secret field for a recognised format (null: nothing to say). */
+	function detectHint(t, match, filled) {
+		if (!match || !match.kind) return null;
+		if (/^aws-(temp-)?key-id$/.test(match.kind)) return { cls: 'is-warn', text: t('vault.apikey.awsIdHint') };
+		const what = t(`vault.apikey.kind.${match.kind}`);
+		return { cls: 'is-good', text: t((filled || []).includes('service') ? 'vault.apikey.detected' : 'vault.apikey.detectedPlain', { what }) };
+	}
+
+	const pad2 = (n) => String(n).padStart(2, '0');
+
+	/** "2027-03-05" / "05.03.2027" → "2027-03-05" (a real day), else ''. */
+	function isoDay(text) {
+		const s = str(text).trim();
+		let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+		let y; let mo; let d;
+		if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+		else if ((m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s))) [y, mo, d] = [Number(m[3]), Number(m[2]), Number(m[1])];
+		else return '';
+		const x = new Date(Date.UTC(y, mo - 1, d));
+		if (x.getUTCFullYear() !== y || x.getUTCMonth() !== mo - 1 || x.getUTCDate() !== d) return '';
+		return `${y}-${pad2(mo)}-${pad2(d)}`;
+	}
+
+	/** The device's day as ISO. */
+	function today(now = Date.now()) {
+		const x = new Date(now);
+		return `${x.getFullYear()}-${pad2(x.getMonth() + 1)}-${pad2(x.getDate())}`;
+	}
+
+	/** ISO day + n days. */
+	function addDays(iso, n) {
+		const day = isoDay(iso);
+		if (!day) return '';
+		const [y, m, d] = day.split('-').map(Number);
+		const x = new Date(Date.UTC(y, m - 1, d + n));
+		return `${x.getUTCFullYear()}-${pad2(x.getUTCMonth() + 1)}-${pad2(x.getUTCDate())}`;
+	}
+
+	const dayNo = (iso) => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
+
+	/** ISO day → '14.12.2026' / '14/12/2026'. */
+	function dayText(iso, locale) {
+		const d = isoDay(iso);
+		if (!d) return '';
+		const [y, m, dd] = d.split('-').map(Number);
+		return new Date(y, m - 1, dd).toLocaleDateString(localeTag(locale), { day: '2-digit', month: '2-digit', year: 'numeric' });
+	}
+
+	/** `remind` → days (missing / unreadable: 14; "0": off). */
+	const remindDays = (v) => (/^\d{1,3}$/.test(str(v).trim()) ? Math.min(365, Number(str(v).trim())) : REMIND_DEFAULT);
+
+	/**
+	 * The expiry of an API key (a summary with `expires` / `remind`, or an entry's data) on the device's day →
+	 * null or { expires, days, remind, state: 'expired' | 'soon' | 'ok' }.
+	 */
+	function expiryOf(x, now = Date.now()) {
+		if (!x || x.type !== 'apikey') return null;
+		const f = isObj(x.fields) ? x.fields : null;
+		const expires = isoDay(f ? f.expires : x.expires);
+		if (!expires) return null;
+		const days = dayNo(expires) - dayNo(today(now));
+		const remind = f ? remindDays(f.remind) : (Number.isInteger(x.remind) ? x.remind : REMIND_DEFAULT);
+		const state = days < 0 ? 'expired' : remind > 0 && days <= remind ? 'soon' : 'ok';
+		return { expires, days, remind, state };
+	}
+
+	const daysKey = (key, n) => `${key}.${n === 1 ? 'one' : 'other'}`;
+
+	/** The tag of a list row: 'läuft in 9 Tagen ab' / 'abgelaufen' ({ cls: 'c-warn' | 'c-err', text }), or null. */
+	function expiryTag(t, info, { short = false } = {}) {
+		if (!info || info.state === 'ok') return null;
+		if (info.state === 'expired') return { cls: 'c-err', text: t('vault.apikey.tag.expired') };
+		if (info.days === 0) return { cls: 'c-warn', text: t(short ? 'vault.apikey.in.today' : 'vault.apikey.tag.today') };
+		return { cls: 'c-warn', text: t(daysKey(short ? 'vault.apikey.in' : 'vault.apikey.tag.soon', info.days), { count: info.days }) };
+	}
+
+	/** The detail's „Läuft ab“ value: '14.12.2026 · in 9 Tagen' / '01.12.2026 · abgelaufen' / '05.03.2027'. */
+	function expiryValue(t, info, locale) {
+		if (!info) return '';
+		const date = dayText(info.expires, locale);
+		if (info.state === 'expired') return t('vault.apikey.row', { date, when: t('vault.apikey.tag.expired') });
+		if (info.days <= Math.max(info.remind, 30)) {
+			const when = info.days === 0 ? t('vault.apikey.in.today') : t(daysKey('vault.apikey.in', info.days), { count: info.days });
+			return t('vault.apikey.row', { date, when });
+		}
+		return date;
+	}
+
+	/** Is this expiry to be pointed at (due, or expired while the reminder is on)? „Erinnerung ausschalten“ ends it. */
+	const expiryDue = (x) => !!x && (x.state === 'soon' || (x.state === 'expired' && x.remind > 0));
+
+	/** The notice above an API key's fields: { kind: 'warn' | 'err', text, hint } or null (no date, nothing due). */
+	function expiryNotice(t, info, locale) {
+		if (!expiryDue(info)) return null;
+		const date = dayText(info.expires, locale);
+		if (info.state === 'expired') {
+			const ago = -info.days;
+			return { kind: 'err', text: t(daysKey('vault.apikey.expiry.expired', ago), { count: ago, date }), hint: t('vault.apikey.expiry.expiredHint') };
+		}
+		const text = info.days === 0 ? t('vault.apikey.expiry.today', { date }) : t(daysKey('vault.apikey.expiry.soon', info.days), { count: info.days, date });
+		return { kind: 'warn', text, hint: t('vault.apikey.expiry.soonHint') };
+	}
+
+	/** API keys to look at (expired, or due with the reminder on), not in the trash, by date. */
+	function expiringEntries(entries, now = Date.now()) {
+		return (entries || []).map((e) => ({ e, x: expiryOf(e, now) }))
+			.filter(({ e, x }) => !e.trashed && expiryDue(x))
+			.sort((a, b) => a.x.days - b.x.days || str(a.e.title).localeCompare(str(b.e.title), 'de', { sensitivity: 'base' }))
+			.map(({ e }) => e);
+	}
+
+	/** The banner above the list: '1 API-Key ist abgelaufen, 2 laufen bald ab.' ('' when nothing is due). */
+	function expiryBanner(t, entries, now = Date.now()) {
+		let expired = 0;
+		let soon = 0;
+		for (const e of entries || []) {
+			const x = !e.trashed && expiryOf(e, now);
+			if (!expiryDue(x)) continue;
+			if (x.state === 'expired') expired++;
+			else soon++;
+		}
+		if (!expired && !soon) return '';
+		if (expired && soon) return `${plural(t, 'vault.apikey.banner.expired', expired)}, ${plural(t, 'vault.apikey.banner.soonAlso', soon)}.`;
+		return `${expired ? plural(t, 'vault.apikey.banner.expired', expired) : plural(t, 'vault.apikey.banner.soon', soon)}.`;
+	}
+
+	/** A row of the expiring list: 'AWS · Produktion · 14.12.2026' / 'GitHub · Produktion · seit 01.12.2026'. */
+	function expiringSub(t, e, locale, now = Date.now()) {
+		const x = expiryOf(e, now);
+		const date = x ? dayText(x.expires, locale) : '';
+		return [str(e.service), envLabel(t, e.environment), x && x.state === 'expired' ? t('vault.apikey.since', { date }) : date].filter(Boolean).join(' · ');
+	}
+
+	/** Scopes as chips: 'repo, workflow' / 'a b' → ['repo', 'workflow']. */
+	const scopeList = (v) => str(v).split(/[,\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 40);
+
+	/** The day a quick choice („90 Tage“) gives from today ('' for „Läuft nicht ab“). */
+	function quickExpiry(choice, now = Date.now()) {
+		const q = EXPIRY_QUICK.find(([k]) => k === choice);
+		if (!q || !q[1]) return '';
+		return addDays(today(now), q[1]);
+	}
+
+	/** Which quick choice a date is (from today), or null. */
+	function quickChoiceOf(expires, now = Date.now()) {
+		const d = isoDay(expires);
+		if (!str(expires).trim()) return 'never';
+		const q = EXPIRY_QUICK.find(([, n]) => n && addDays(today(now), n) === d);
+		return q ? q[0] : null;
+	}
+
+	/** Can this API key be copied as environment variables (core envText)? */
+	function envAvailable(data) {
+		if (!data || data.type !== 'apikey' || !isObj(data.fields)) return false;
+		const f = data.fields;
+		if (presetOf(data) === 'aws') return !!(str(f.keyId).trim() || str(f.secret));
+		return !!str(f.secret) && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(str(f.envName).trim());
+	}
+
+	/** The draft after „Schlüssel erneuert?“: the new secret, the new expiry, „Zuletzt rotiert“ = today. */
+	function rotated(data, secret, expires, now = Date.now()) {
+		const d = JSON.parse(JSON.stringify(data || {}));
+		d.fields = { ...(isObj(d.fields) ? d.fields : {}), secret: str(secret), rotated: today(now) };
+		if (isoDay(expires)) d.fields.expires = isoDay(expires);
+		else delete d.fields.expires;
+		return d;
+	}
+
+	/** Notes that seem to hold API keys (summary `secretNotes`), not in the trash. */
+	const secretNotes = (entries) => (entries || []).filter((e) => !e.trashed && e.type === 'note' && Number(e.secretNotes) > 0);
+
+	/** The list a special filter shows: 'expiring' (by date) or 'secretNotes'; else null (the normal list). */
+	function specialList(special, entries, now = Date.now()) {
+		if (special === 'expiring') return expiringEntries(entries, now);
+		if (special === 'secretNotes') return secretNotes(entries);
+		return null;
 	}
 
 	// ── Strength ─────────────────────────────────────────────
@@ -770,7 +1058,7 @@
 	function importChips(t, counts) {
 		const c = counts || {};
 		const out = [];
-		for (const [k, key] of [['logins', 'vault.import.logins'], ['withTotp', 'vault.import.totp'], ['notes', 'vault.import.notes'], ['cards', 'vault.import.cards']]) {
+		for (const [k, key] of [['logins', 'vault.import.logins'], ['withTotp', 'vault.import.totp'], ['notes', 'vault.import.notes'], ['cards', 'vault.import.cards'], ['apikeys', 'vault.import.apikeys']]) {
 			if (Number(c[k]) > 0) out.push(plural(t, key, Number(c[k])));
 		}
 		return out;
@@ -887,8 +1175,12 @@
 
 	return {
 		TYPES, ROLES, AUTO_LOCK, WAIT_CHOICES, FIELDS, APP_ROUTE, MIN_MASTER, MAX_IMPORT_BYTES,
+		PRESETS, ENVIRONMENTS, REMIND, REMIND_DEFAULT, EXPIRY_QUICK,
 		plural, letter, tone, hashCode, when, clockOf, minSec, headerText, lockText,
-		vaultNames, rowSub, matches, filterEntries, sections, filterChips,
+		vaultNames, rowSub, entrySub, isKnown, envLabel, matches, filterEntries, sections, filterChips,
+		presetOf, apikeyLabel, presetCustom, applyPreset, applyDetection, detectHint, isoDay, today, addDays, dayText, remindDays,
+		expiryOf, expiryTag, expiryValue, expiryNotice, expiringEntries, expiryBanner, expiringSub, scopeList, quickExpiry, quickChoiceOf,
+		envAvailable, rotated, secretNotes, specialList,
 		quickSearch, quickKey, quickCommand, moveSelection, prettyCode,
 		fieldLabel, fieldOn, detailRows, mask, maskedNumber, changedText,
 		emptyDraft, draftFrom, draftToData, draftError, draftChanged, openableUrl, matchChoice, matchShown, setMatch,
