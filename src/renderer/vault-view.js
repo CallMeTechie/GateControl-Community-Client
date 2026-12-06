@@ -12,8 +12,13 @@
  * erneuert?“, notes turned into API keys; a later version's entry read-only
  * with every field masked), history,
  * trash, vaults (create / rename / delete / members, W3 share dialog with
- * safety number), emergency access, import and settings. Vault pushes open
- * the right sub page.
+ * safety number), emergency access, import and settings. Tags (plugin 1.7.0):
+ * the tag field with suggestions, the chip bar under the vault chips (one tag
+ * or „Ohne Tag“, AND with vault, „Läuft bald ab“ and search), the filter line,
+ * chips in the rows and the detail, „Tags verwalten“ (rename / merge / remove
+ * across the vaults one may write, core vault.retag), the import's folders /
+ * groups as tags and the tag bar of the emergency view. Vault pushes open the
+ * right sub page.
  *
  * Data: window.gatecontrol.vault (core VaultService over IPC). Lists carry
  * no secrets; an entry's secrets come only with vault:entry (detail, edit)
@@ -74,6 +79,7 @@
 		clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18|M12 7v5l3 3',
 		terminal: 'M4 5h16v14H4z|M8 10l3 2-3 2|M13 15h3',
 		dice: 'M4 4h16v16H4z|M9 9h.01M15 15h.01M15 9h.01M9 15h.01',
+		tag: 'M3 12.2V4h8.2L21 13.8 13.8 21z|M7.5 7.5h.01',
 		hello: 'M4 8V6a2 2 0 0 1 2-2h2|M16 4h2a2 2 0 0 1 2 2v2|M20 16v2a2 2 0 0 1-2 2h-2|M8 20H6a2 2 0 0 1-2-2v-2|M9 9.5v1M15 9.5v1|M12 9.5v3.5h-1|M9.5 15.5a3.5 3.5 0 0 0 5 0',
 	};
 
@@ -169,8 +175,11 @@
 			setupKey: null,       // recovery key between vault:setup and vault:setup:confirm
 			setupBusy: false,     // vault:setup running (its vault:state can come first)
 			recoveryKey: null,    // new recovery key after completeRecovery
-			sub: 'list',          // list | trash | vaults | vault | emergency | emView | import | settings
+			sub: 'list',          // list | trash | vaults | vault | emergency | emView | import | settings | tags
 			filter: null,         // vault id of the chips
+			tagFilter: { tag: null, untagged: false }, // 1.7.0: one tag (as shown) or „Ohne Tag“, kept while unlocked
+			tagsRes: null,        // „Tags verwalten“: vault.tags() answer
+			tagsRev: null,        // dataRev the answer belongs to
 			special: null,        // 'expiring' („Läuft bald ab“) | 'secretNotes' (notes that seem to hold API keys) | null
 			notesHidden: false,   // the banner about notes with API keys was dismissed (until the app restarts)
 			query: '',
@@ -193,8 +202,8 @@
 			vaultId: null,        // sub 'vault'
 			people: null,
 			em: null,
-			emView: null,         // { id, grantor, vaults, entries, selId, detail }
-			imp: null,            // { text, name, res, vaultId, busy }
+			emView: null,         // { id, grantor, vaults, entries, selId, detail, tagFilter }
+			imp: null,            // { text, name, res, vaultId, busy, keepTags, extraTag, takeRecycled }
 			settings: null,
 			totp: null,           // { key, code, left, period }
 			shares: null,         // Wi-Fi shares of the shown entry: { id, rev, view, err, at } (plugin 1.4.0)
@@ -209,7 +218,7 @@
 
 		// ── Calls ────────────────────────────────────────────
 		// Calls the core does not count as activity (list refreshes, 2FA countdown, …): they do not restart the auto-lock.
-		const PASSIVE = new Set(['check', 'sync', 'entries', 'vaults', 'totp', 'settings', 'emergency', 'people', 'status', 'helloCheck', 'wifiShares', 'wifiQr'].map((k) => api[k]).filter(Boolean));
+		const PASSIVE = new Set(['check', 'sync', 'entries', 'vaults', 'totp', 'settings', 'emergency', 'people', 'status', 'helloCheck', 'wifiShares', 'wifiQr', 'tags'].map((k) => api[k]).filter(Boolean));
 		async function call(fn, ...args) {
 			if (!PASSIVE.has(fn)) S.lastActivity = now();
 			let r;
@@ -375,6 +384,9 @@
 			S.shares = null;
 			S.loaded = false;
 			S.dataRev = null;
+			S.tagFilter = { tag: null, untagged: false };
+			S.tagsRes = null;
+			S.tagsRev = null;
 			if (S.sub === 'emView' || S.sub === 'import') S.sub = 'list';
 			closeDialog();
 			closeMenu();
@@ -561,6 +573,7 @@
 				case 'trash': renderTrash(); break;
 				case 'vaults': renderVaults(); break;
 				case 'vault': renderVault(); break;
+				case 'tags': if (S.tagsRev !== S.dataRev) loadTags(); break;
 				default: break;
 			}
 		}
@@ -1036,12 +1049,13 @@
 			refs.newBtn = newBtn;
 			const moreBtn = iconBtn('btn-sec', 'more', t('vault.more'), () => {
 				menu(moreBtn, [
-					{ icon: 'users', label: t('vault.menu.vaults'), run: () => setSub('vaults') },
-					{ icon: 'lifebuoy', label: t('vault.menu.emergency'), run: () => setSub('emergency') },
-					{ icon: 'upload', label: t('vault.menu.import'), run: () => setSub('import') },
-					{ icon: 'trash', label: t('vault.menu.trash'), run: () => setSub('trash') },
-					{ icon: 'settings', label: t('vault.menu.settings'), run: () => setSub('settings') },
-					{ icon: 'refresh', label: t('vault.menu.sync'), run: () => syncNow() },
+					{ id: 'vault-menu-vaults', icon: 'users', label: t('vault.menu.vaults'), run: () => setSub('vaults') },
+					{ id: 'vault-menu-tags', icon: 'tag', label: t('vault.menu.tags'), run: () => setSub('tags') },
+					{ id: 'vault-menu-emergency', icon: 'lifebuoy', label: t('vault.menu.emergency'), run: () => setSub('emergency') },
+					{ id: 'vault-menu-import', icon: 'upload', label: t('vault.menu.import'), run: () => setSub('import') },
+					{ id: 'vault-menu-trash', icon: 'trash', label: t('vault.menu.trash'), run: () => setSub('trash') },
+					{ id: 'vault-menu-settings', icon: 'settings', label: t('vault.menu.settings'), run: () => setSub('settings') },
+					{ id: 'vault-menu-sync', icon: 'refresh', label: t('vault.menu.sync'), run: () => syncNow() },
 				]);
 			}, { id: 'vault-more', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
 			const lockBtn = iconBtn('btn-sec', 'lock', t('vault.lock'), () => lockNow(), { id: 'vault-lock' });
@@ -1055,14 +1069,19 @@
 			refs.banners = el('div', { class: 'vt-banners' });
 			rootEl.appendChild(refs.banners);
 			refs.chips = null;
+			refs.tagbar = null;
+			refs.filterline = null;
 			refs.list = null;
 			refs.detail = null;
 			refs.page = null;
 			if (sub === 'list') {
 				refs.chips = el('div', { class: 'seg vt-chips', role: 'group', 'aria-label': t('vault.filter.label') });
+				// 1.7.0: the tag chips under the vault chips, the line naming the filter
+				refs.tagbar = el('div', { class: 'vt-tagrow', id: 'vault-tagbar', role: 'group', 'aria-label': t('vault.tags.filterLabel'), hidden: true });
+				refs.filterline = el('div', { class: 'vt-filterline', id: 'vault-filterline', role: 'status', hidden: true });
 				refs.list = el('section', { class: 'card vt-list', id: 'vault-list', 'aria-label': t('vault.list') });
 				refs.detail = el('section', { class: 'card vt-detail', id: 'vault-detail', 'aria-label': t('vault.entry') });
-				rootEl.append(refs.chips, el('div', { class: 'vt-cols' }, [refs.list, refs.detail]));
+				rootEl.append(refs.chips, refs.tagbar, refs.filterline, el('div', { class: 'vt-cols' }, [refs.list, refs.detail]));
 				refs.detailKey = null;
 				renderHead();
 				renderChips();
@@ -1081,6 +1100,7 @@
 				case 'emView': return buildEmergencyView();
 				case 'import': return buildImport();
 				case 'settings': return buildSettings();
+				case 'tags': return buildTags();
 				default: return null;
 			}
 		}
@@ -1180,13 +1200,96 @@
 			renderList();
 		}
 
-		const visibleEntries = () => {
+		/** What the vault chips, „Läuft bald ab“ and the search leave (the tag chips count in it). */
+		const baseEntries = () => {
 			const list = VS.filterEntries(S.entries, { vaultId: S.filter, query: S.query });
 			const special = VS.specialList(S.special, list, now());
 			return special || list;
 		};
+		/** The list shown: the base and the tag filter (AND). */
+		const visibleEntries = () => baseEntries().filter((e) => VS.tagMatch(e, S.tagFilter));
 
-		function entryRow(e, nm, { onClick, selected, acts, showVault = true, sub = null } = {}) {
+		/** One tag at a time (null: none); „Ohne Tag“ is a choice of its own. Vault, special filter and search stay. */
+		function pickTag(tag, untagged) {
+			S.tagFilter = { tag: tag || null, untagged: !tag && untagged === true };
+			renderList();
+		}
+
+		/** A tag chip of the bars: name and count; on = chosen. */
+		function tagChip(label, count, on, run, extra) {
+			return el('button', { type: 'button', class: `vt-tag${on ? ' on' : ''}${extra && extra.cls ? ` ${extra.cls}` : ''}`, 'aria-pressed': on ? 'true' : 'false', 'data-tag': extra && extra.tag ? extra.tag : null, on: { click: run } }, [
+				extra && extra.noIcon ? null : icon('tag', 13), el('span', { text: label }), count === null || count === undefined ? null : el('span', { class: 'n', text: String(count) }),
+			]);
+		}
+
+		/**
+		 * The chip bar (stock: every entry of the view, base: what the other filters leave, f: the tag filter, pick(tag,
+		 * untagged)); manage: the link „Tags verwalten“ (not in the emergency view). → hidden when no entry has a tag.
+		 */
+		function fillTagBar(box, stock, base, f, pick, manage) {
+			if (!box) return;
+			clear(box);
+			const bar = VS.tagBar(stock, base, f);
+			box.hidden = !bar;
+			if (!bar) return;
+			for (const c of bar.chips) box.appendChild(tagChip(c.tag, c.count, c.on, () => pick(c.on ? null : c.tag), { tag: c.tag }));
+			if (bar.more) box.appendChild(el('button', { type: 'button', class: 'vt-tag is-more', id: manage ? 'vault-tags-all' : null, text: t('vault.tags.allTags'), on: { click: () => allTagsDialog(bar.all, f, pick) } }));
+			if (bar.none !== null) box.appendChild(tagChip(t('vault.tags.none'), bar.none, bar.noneOn, () => pick(null, !bar.noneOn), { cls: 'is-none', noIcon: true, tag: '' }));
+			if (manage) box.appendChild(el('button', { type: 'button', class: 'vt-link vt-tagrow-manage', id: 'vault-tags-manage', text: t('vault.tags.manage'), on: { click: () => setSub('tags') } }));
+		}
+
+		/** „Alle Tags …“: every tag of the current choice with a search field; a click filters. */
+		function allTagsDialog(index, f, pick) {
+			const list = el('div', { class: 'vt-tagrow vt-tagpick', id: 'vault-tags-all-list' });
+			const q = el('input', { type: 'search', class: 'inp', placeholder: t('vault.tags.search'), 'aria-label': t('vault.tags.search'), autocomplete: 'off', spellcheck: 'false', on: { input: () => draw() } });
+			const sel = f && !f.untagged && VS.cleanTag(f.tag) ? VS.tagKey(VS.cleanTag(f.tag)) : null;
+			function draw() {
+				clear(list);
+				const k = VS.tagKey(q.value.trim());
+				const hits = index.filter((it) => !k || it.key.includes(k));
+				if (!hits.length) list.appendChild(el('span', { class: 'vt-hint', text: t('vault.noResults') }));
+				for (const it of hits) {
+					const on = it.key === sel;
+					list.appendChild(tagChip(it.tag, it.count, on, () => { closeDialog(); pick(on ? null : it.tag); }, { tag: it.tag }));
+				}
+			}
+			draw();
+			dialog({ title: t('vault.tags.allTitle'), body: [q, list], actions: [{ label: t('vault.close'), cls: 'btn-sec', run: () => closeDialog() }] });
+		}
+
+		/** The name of the list's scope for the filter line / the empty text: „Läuft bald ab“, a vault, or null (all). */
+		function scopeName() {
+			if (S.special) return { name: t(S.special === 'expiring' ? 'vault.apikey.section' : 'vault.apikey.notes.section'), vault: false };
+			if (S.filter) return { name: names().get(S.filter) || '…', vault: true };
+			return null;
+		}
+
+		/** „Tresor Haushalt · Tag Netzwerk · 2 von 6 Einträgen · Filter zurücksetzen“ while a tag is chosen. */
+		function renderFilterLine(shown, of) {
+			const line = refs.filterline;
+			if (!line) return;
+			clear(line);
+			const f = S.tagFilter;
+			line.hidden = !VS.tagFilterOn(f);
+			if (line.hidden) return;
+			const sc = scopeName();
+			const parts = [sc && sc.vault ? `${t('vault.tags.lineVault')} ` : null, el('b', { text: sc ? sc.name : t('vault.tags.lineAll') }), ' · '];
+			if (f.untagged) parts.push(el('b', { text: t('vault.tags.none') }));
+			else parts.push(`${t('vault.tags.lineTag')} `, el('b', { text: VS.cleanTag(f.tag) }));
+			parts.push(` · ${VS.plural(t, 'vault.tags.lineCount', of, { shown })}`);
+			line.append(icon('tag', 14), el('span', null, parts), el('button', { type: 'button', class: 'vt-link', id: 'vault-filter-reset', text: t('vault.tags.reset'), on: { click: () => pickTag(null) } }));
+		}
+
+		/** Up to two tag chips of a row and „+n“ (the chosen tag marked); null without tags. */
+		function rowTagsEl(tags, f) {
+			const r = VS.rowTags(tags, f);
+			if (!r.shown.length) return null;
+			const kids = r.shown.map((x) => el('span', { class: `chip vt-chip-sm vt-rtag${x.hit ? ' is-hit' : ''}`, text: x.tag }));
+			if (r.more) kids.push(el('span', { class: 'chip vt-chip-sm vt-rtag', text: `+${r.more}` }));
+			return el('span', { class: 'vt-row-tags', title: r.title }, kids);
+		}
+
+		function entryRow(e, nm, { onClick, selected, acts, showVault = true, sub = null, tagFilter = null } = {}) {
 			const known = VS.isKnown(e.type);
 			// an API key due or expired, a later version's entry: a tag at the end of the row
 			const tag = !known ? { cls: 'c-warn', text: t('vault.unknown.tag') } : e.trashed ? null : VS.expiryTag(t, VS.expiryOf(e, now()), { short: S.special === 'expiring' });
@@ -1197,6 +1300,7 @@
 					el('span', { class: 'vt-row-sub', text: sub || VS.entrySub(e, t) || t(`vault.type.${known ? e.type : 'note'}`) }),
 				]),
 				tag ? el('span', { class: `chip vt-chip-sm vt-row-tag ${tag.cls}`, 'data-tag': known ? 'expiry' : 'unknown', text: tag.text }) : null,
+				rowTagsEl(e.tags, tagFilter),
 				showVault ? el('span', { class: 'vt-row-vault', text: nm.get(e.vaultId) || '' }) : null,
 				acts || null,
 			];
@@ -1216,9 +1320,22 @@
 			if (!refs.list) return;
 			const focused = document.activeElement && refs.list.contains(document.activeElement) ? document.activeElement.getAttribute('data-id') : null;
 			clear(refs.list);
-			if (!S.loaded) { refs.list.appendChild(el('div', { class: 'vt-empty', text: t('vault.loading') })); return; }
-			const list = visibleEntries();
+			if (!S.loaded) { refs.list.appendChild(el('div', { class: 'vt-empty', text: t('vault.loading') })); fillTagBar(refs.tagbar, [], [], S.tagFilter, pickTag, false); renderFilterLine(0, 0); return; }
+			const base = baseEntries();
+			const f = S.tagFilter;
+			const tagOn = VS.tagFilterOn(f);
+			const list = tagOn ? base.filter((e) => VS.tagMatch(e, f)) : base;
+			fillTagBar(refs.tagbar, S.entries, base, f, pickTag, true);
+			renderFilterLine(list.length, base.length);
 			if (!list.length) {
+				if (tagOn && !S.query.trim() && S.entries.length) {
+					const sc = scopeName();
+					refs.list.appendChild(el('div', { class: 'vt-empty', id: 'vault-tag-empty' }, [
+						el('p', { text: VS.tagEmptyText(t, f, sc ? sc.name : null) }),
+						el('button', { type: 'button', class: 'vt-link vt-link-center', text: t('vault.tags.reset'), on: { click: () => pickTag(null) } }),
+					]));
+					return;
+				}
 				refs.list.appendChild(el('div', { class: 'vt-empty', text: S.entries.length ? t('vault.noResults') : t('vault.empty') }));
 				return;
 			}
@@ -1227,12 +1344,13 @@
 			if (S.special) {
 				refs.list.appendChild(el('div', { class: 'lbl vt-list-sec', text: t(S.special === 'expiring' ? 'vault.apikey.section' : 'vault.apikey.notes.section') }));
 				for (const e of list) {
-					refs.list.appendChild(entryRow(e, nm, { onClick: () => selectEntry(e.id), selected: e.id === S.selId, showVault: multi, sub: S.special === 'expiring' ? VS.expiringSub(t, e, locale(), now()) : null }));
+					refs.list.appendChild(entryRow(e, nm, { onClick: () => selectEntry(e.id), selected: e.id === S.selId, showVault: multi, sub: S.special === 'expiring' ? VS.expiringSub(t, e, locale(), now()) : null, tagFilter: f }));
 				}
 			} else {
-				for (const sec of VS.sections(list, { query: S.query })) {
-					if (sec.key === 'favorites' || (sec.key === 'all' && list.some((e) => e.fav) && !S.query.trim())) refs.list.appendChild(el('div', { class: 'lbl vt-list-sec', text: t(`vault.section.${sec.key}`) }));
-					for (const e of sec.items) refs.list.appendChild(entryRow(e, nm, { onClick: () => selectEntry(e.id), selected: e.id === S.selId, showVault: multi }));
+				const secs = VS.sections(list, { query: S.query, tag: f.tag, untagged: f.untagged });
+				for (const sec of secs) {
+					if (secs.length > 1) refs.list.appendChild(el('div', { class: 'lbl vt-list-sec', text: t(`vault.section.${sec.key}`) }));
+					for (const e of sec.items) refs.list.appendChild(entryRow(e, nm, { onClick: () => selectEntry(e.id), selected: e.id === S.selId, showVault: multi, tagFilter: f }));
 				}
 			}
 			if (focused) {
@@ -1301,6 +1419,7 @@
 				vaultName: names().get(d.vaultId) || '',
 				writable,
 				manage: true,
+				onTag: (tag) => pickTag(tag),
 				onEdit: () => startEdit(),
 				onFav: () => toggleFav(),
 				foot: [
@@ -1411,7 +1530,7 @@
 		 * The detail of an entry (also read-only for emergency access):
 		 * head, field rows with copy / open / reveal, 2FA code, notes, custom fields.
 		 */
-		function detailNodes(d, { vaultName, writable, onEdit, onFav, foot, emergencyId = null, manage = false }) {
+		function detailNodes(d, { vaultName, writable, onEdit, onFav, foot, emergencyId = null, manage = false, onTag = null }) {
 			const data = d.data || {};
 			const fields = data.fields || {};
 			const copyArg = (field) => (emergencyId ? { id: d.id, field, emergencyId } : { id: d.id, field });
@@ -1500,6 +1619,13 @@
 			});
 			if (VS.matchShown(data)) add(t('vault.field.match'), el('span', { class: 'vt-grid-v', id: 'vault-detail-match', 'data-field': 'match', text: t('vault.match.exact') }), []);
 			if ((data.apps || []).length) add(t('vault.field.apps'), el('span', { class: 'vt-grid-v', text: data.apps.join(', ') }), []);
+			// 1.7.0: the tags (a chip filters the list); a later format's strings are shown too
+			const tags = VS.entryTags(data);
+			if (tags.length) {
+				add(t('vault.field.tags'), el('span', { class: 'vt-grid-v vt-tagrow', id: 'vault-detail-tags', 'data-field': 'tags' }, tags.map((x) => (onTag
+					? el('button', { type: 'button', class: 'vt-tag', title: t('vault.tags.filterBy', { tag: x }), 'aria-label': t('vault.tags.filterBy', { tag: x }), on: { click: () => onTag(x) } }, [icon('tag', 13), el('span', { text: x })])
+					: el('span', { class: 'vt-tag is-static' }, [icon('tag', 13), el('span', { text: x })])))), []);
+			}
 			(data.custom || []).forEach((c, i) => {
 				const label = c.name || t('vault.custom.unnamed');
 				const rk = `${emergencyId || ''}:custom:${i}`;
@@ -1760,8 +1886,14 @@
 			form.appendChild(el('div', { class: 'vt-form-row' }, [
 				field('vault-edit-title', t('vault.field.title'), text('vault-edit-title', dr.title, (v) => { dr.title = v; }, { autofocus: true, required: true })),
 				isNew ? field('vault-edit-type', t('vault.edit.type'), types) : null,
-				field('vault-edit-vault', t('vault.field.vault'), vaults),
 			]));
+			// 1.7.0: „Tags“ in the row with „Tresor“ (chips, suggestions below)
+			const tagsF = tagField(dr);
+			form.appendChild(el('div', { class: 'vt-form-row vt-row-tags-edit' }, [
+				el('div', { class: 'field vt-field-vault' }, [el('label', { for: 'vault-edit-vault', text: t('vault.field.vault') }), vaults]),
+				tagsF.node,
+			]));
+			form.appendChild(tagsF.hint);
 
 			if (dr.type === 'apikey') apikeyFields(form, dr, { field, text });
 			for (const f of dr.type === 'apikey' ? [] : VS.FIELDS[dr.type]) {
@@ -1855,6 +1987,7 @@
 			refs.detail.appendChild(form);
 
 			async function save() {
+				tagsF.flush();
 				const e = VS.draftError(dr);
 				if (e) { err.textContent = t(e); return; }
 				saveBtn.disabled = true;
@@ -1875,6 +2008,154 @@
 				renderDetail(true);
 				loadDetail(id, false);
 			}
+		}
+
+		// ── Tag field (1.7.0) ────────────────────────────────
+
+		/** A tag's name with the typed part marked (suggestions). */
+		function markMatch(tag, typed) {
+			const k = VS.tagKey(VS.cleanTag(typed));
+			const low = VS.tagKey(tag);
+			const i = k ? low.indexOf(k) : -1;
+			if (i < 0 || low.length !== tag.length) return [tag];
+			return [tag.slice(0, i), el('mark', { text: tag.slice(i, i + k.length) }), tag.slice(i + k.length)].filter((x) => x !== '');
+		}
+
+		/**
+		 * „Tags“ in the form: chips with ×, a text field and suggestions below it (the target vault's tags first, then the
+		 * other vaults', at the end „Neuer Tag „…““). Enter, comma or Tab take the text (an existing spelling wins: „bank“
+		 * → „Bank“); Backspace on an empty field removes the last chip; at most 20. Tags of a later format are shown, not
+		 * edited. → { node, flush() } — flush takes what is still typed (before saving).
+		 */
+		function tagField(dr) {
+			const label = el('label', { for: 'vault-edit-tags', text: t('vault.field.tags') });
+			if (dr.tagsRaw !== undefined) {
+				const shown = VS.entryTags({ tags: dr.tagsRaw });
+				return {
+					node: el('div', { class: 'field vt-field-tags', 'data-field': 'tags' }, [
+						el('span', { class: 'lbl', text: t('vault.field.tags') }),
+						el('div', { class: 'vt-tagrow vt-tags-raw', id: 'vault-edit-tags-raw' }, shown.map((x) => el('span', { class: 'chip vt-chip-sm vt-rtag', text: x }))),
+					]),
+					hint: el('span', { class: 'vt-hint', id: 'vault-edit-tags-hint', text: t('vault.tags.foreign') }),
+					flush() {},
+				};
+			}
+			if (!Array.isArray(dr.tags)) dr.tags = [];
+			const stock = () => VS.tagIndex(S.entries);
+			const chips = el('span', { class: 'vt-tagin-chips' });
+			const input = el('input', { type: 'text', id: 'vault-edit-tags', autocomplete: 'off', spellcheck: 'false', maxlength: '200', role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'vault-tag-sugg' });
+			const box = el('div', { class: 'vt-tagin', on: { pointerdown: (ev) => { if (ev.target === box || ev.target === chips) { ev.preventDefault(); input.focus(); } } } }, [chips, input]);
+			const sugg = el('div', { class: 'card vt-menu vt-sugg', id: 'vault-tag-sugg', role: 'listbox', 'aria-label': t('vault.tags.suggestions'), hidden: true });
+			const hint = el('span', { class: 'vt-hint', id: 'vault-edit-tags-hint' });
+			let options = [];
+			let active = -1;
+			function draw() {
+				clear(chips);
+				dr.tags.forEach((x, i) => {
+					chips.appendChild(el('span', { class: 'chip vt-tagchip', 'data-tag': x }, [el('span', { text: x }), el('button', {
+						type: 'button', class: 'vt-tagchip-x', title: t('vault.tags.removeOne', { tag: x }), 'aria-label': t('vault.tags.removeOne', { tag: x }),
+						on: { click: () => { dr.tags.splice(i, 1); draw(); input.focus(); } },
+					}, [icon('close', 12, '2.2')])]));
+				});
+				const full = dr.tags.length >= VS.MAX_TAGS;
+				input.disabled = full;
+				input.placeholder = full ? t('vault.tags.full') : dr.tags.length ? t('vault.tags.addMore') : t('vault.tags.add');
+				input.setAttribute('aria-label', t('vault.tags.add'));
+				hint.textContent = full ? t('vault.tags.fullHint') : stock().length || dr.tags.length ? t('vault.tags.hint') : t('vault.tags.emptyHint');
+			}
+			function hide() {
+				sugg.hidden = true;
+				clear(sugg);
+				options = [];
+				active = -1;
+				input.setAttribute('aria-expanded', 'false');
+				input.removeAttribute('aria-activedescendant');
+			}
+			function take(raw) {
+				const r = VS.addTag(dr.tags, VS.canonicalTag(stock(), raw));
+				if (r.added) dr.tags = r.tags;
+				else if (r.reason === 'full') toast(t('vault.tags.full'), 'error');
+				input.value = '';
+				draw();
+			}
+			function show() {
+				clear(sugg);
+				options = [];
+				active = -1;
+				if (input.disabled || document.activeElement !== input) { hide(); return; }
+				const r = VS.tagSuggestions(stock(), input.value, { vaultId: dr.vaultId, taken: dr.tags });
+				const here = r.items.filter((x) => x.here);
+				const other = r.items.filter((x) => !x.here);
+				const option = (kids, sub, onPick, cls) => {
+					const b = el('button', {
+						type: 'button', role: 'option', id: `vault-tag-opt-${options.length}`, class: `vt-mi${cls ? ` ${cls}` : ''}`, 'aria-selected': 'false', tabindex: '-1',
+						on: { pointerdown: (ev) => ev.preventDefault(), click: () => { onPick(); input.focus(); show(); } },
+					}, [...kids, el('span', { class: 's', text: sub })]);
+					options.push({ node: b, pick: onPick });
+					sugg.appendChild(b);
+				};
+				const vName = dr.vaultId ? names().get(dr.vaultId) || '' : '';
+				if (here.length) sugg.appendChild(el('div', { class: 'vt-sugg-h', text: t('vault.tags.suggHere', { vault: vName }) }));
+				for (const x of here) option([icon('tag', 14), el('span', { class: 'vt-sugg-t' }, markMatch(x.tag, input.value))], VS.plural(t, 'vault.tags.nEntries', x.count), () => take(x.tag));
+				if (other.length) sugg.appendChild(el('div', { class: 'vt-sugg-h', text: t('vault.tags.suggOther') }));
+				for (const x of other) option([icon('tag', 14), el('span', { class: 'vt-sugg-t' }, markMatch(x.tag, input.value))], VS.tagWhere(t, x.vaults, S.vaults), () => take(x.tag));
+				if (r.create) option([icon('plus', 14), el('span', { class: 'vt-sugg-t', text: t('vault.tags.newTag', { tag: r.create }) })], t('vault.tags.enter'), () => take(r.create), 'is-new');
+				sugg.hidden = !options.length;
+				input.setAttribute('aria-expanded', options.length ? 'true' : 'false');
+			}
+			function move(d) {
+				if (!options.length) return;
+				if (active >= 0) options[active].node.setAttribute('aria-selected', 'false');
+				active = (active + d + options.length) % options.length;
+				options[active].node.setAttribute('aria-selected', 'true');
+				input.setAttribute('aria-activedescendant', options[active].node.id);
+				options[active].node.scrollIntoView({ block: 'nearest' });
+			}
+			input.addEventListener('keydown', (ev) => {
+				if (ev.isComposing) return;
+				const typed = input.value.trim();
+				if (ev.key === 'Enter' || ev.key === ',') {
+					// never submits the form from here
+					ev.preventDefault();
+					if (ev.key === 'Enter' && active >= 0 && options[active]) options[active].pick();
+					else if (typed) take(input.value);
+					show();
+				} else if (ev.key === 'Tab' && !ev.shiftKey && typed) {
+					ev.preventDefault();
+					take(input.value);
+					show();
+				} else if (ev.key === 'Backspace' && input.value === '' && dr.tags.length) {
+					dr.tags.pop();
+					draw();
+					show();
+				} else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+					ev.preventDefault();
+					if (sugg.hidden) show();
+					move(ev.key === 'ArrowDown' ? 1 : -1);
+				} else if (ev.key === 'Escape' && !sugg.hidden) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					hide();
+				}
+			});
+			input.addEventListener('input', () => {
+				// a pasted "Bank, Finanzen": every part before the last comma becomes a tag
+				if (input.value.includes(',')) {
+					const parts = input.value.split(',');
+					const last = parts.pop();
+					for (const x of parts) if (x.trim()) take(x);
+					input.value = last;
+				}
+				show();
+			});
+			input.addEventListener('focus', show);
+			input.addEventListener('blur', hide);
+			draw();
+			return {
+				node: el('div', { class: 'field vt-field-tags', 'data-field': 'tags' }, [label, el('div', { class: 'vt-tagin-wrap' }, [box, sugg])]),
+				hint,
+				flush() { if (input.value.trim()) take(input.value); hide(); },
+			};
 		}
 
 		// ── API keys ─────────────────────────────────────────
@@ -2425,6 +2706,195 @@
 			scan();
 		}
 
+		// ── „Tags verwalten“ (1.7.0) ─────────────────────────
+		// Every tag of the entries outside the trash (core vault.tags()) with its vaults; „Umbenennen“ (onto an existing
+		// name: merged) and „Entfernen“ run in main over every vault one may write, or one of them (core vault.retag);
+		// read-only vaults keep the tag and are named, the trash changes too, each change is a new version.
+		function buildTags() {
+			refs.page.appendChild(pageHead(t('vault.tags.title')));
+			refs.tagsBox = el('div', { class: 'vt-stack', id: 'vault-tags' });
+			refs.tagsQuery = '';
+			refs.page.appendChild(refs.tagsBox);
+			renderTags();
+			loadTags();
+		}
+
+		async function loadTags() {
+			const rev = S.dataRev;
+			S.tagsRev = rev;
+			const r = await call(api.tags);
+			if (S.tagsRev !== rev) return;
+			S.tagsRes = r;
+			renderTags();
+		}
+
+		/** The list filtered by one tag (or „Ohne Tag“) in all vaults, from „Tags verwalten“. */
+		function showTag(tag, untagged) {
+			S.tagFilter = { tag: tag || null, untagged: !tag && untagged === true };
+			S.filter = null;
+			S.special = null;
+			S.query = '';
+			setSub('list');
+		}
+
+		function renderTags() {
+			const box = refs.tagsBox;
+			if (!box || !box.isConnected) return;
+			const focused = document.activeElement && document.activeElement.id === 'vault-tags-search';
+			clear(box);
+			const r = S.tagsRes;
+			if (!r) { box.appendChild(el('div', { class: 'vt-empty', text: t('vault.loading') })); return; }
+			if (!r.ok) { box.appendChild(el('div', { class: 'vt-note vt-note-err', role: 'alert', text: VS.errorText(r, t) })); return; }
+			const index = Array.isArray(r.tags) ? r.tags : [];
+			if (!index.length) {
+				box.appendChild(el('div', { class: 'card vt-card vt-tags-empty', id: 'vault-tags-empty', style: 'align-items:center;text-align:center' }, [
+					el('div', { class: 'vt-gate-icon' }, [icon('tag', 26)]),
+					el('h3', { text: t('vault.tags.manageEmptyTitle') }),
+					el('span', { class: 'vt-desc', text: t('vault.tags.manageEmptyText') }),
+					btn('btn-sec btn-sm', [icon('upload', 15), el('span', { text: t('vault.tags.import') })], () => setSub('import'), { id: 'vault-tags-import' }),
+				]));
+				return;
+			}
+			const tagged = Number(r.tagged) || 0;
+			const q = el('input', { type: 'search', id: 'vault-tags-search', placeholder: t('vault.tags.search'), 'aria-label': t('vault.tags.search'), value: refs.tagsQuery || '', autocomplete: 'off', spellcheck: 'false', on: { input: (e) => { refs.tagsQuery = e.target.value; drawRows(); } } });
+			const tb = el('tbody');
+			const table = el('table', { class: 'vt-ttable', id: 'vault-tags-table' }, [
+				el('thead', null, [el('tr', null, [t('vault.tags.colTag'), t('vault.tags.colEntries'), t('vault.tags.colVaults'), ''].map((h) => el('th', { text: h })))]),
+				tb,
+			]);
+			function drawRows() {
+				clear(tb);
+				const k = VS.tagKey((refs.tagsQuery || '').trim());
+				const list = index.filter((it) => !k || String(it.key || '').includes(k));
+				if (!list.length) tb.appendChild(el('tr', null, [el('td', { colspan: '4', class: 'vt-hint', text: t('vault.noResults') })]));
+				for (const it of list) {
+					tb.appendChild(el('tr', { 'data-tag': it.tag }, [
+						el('td', null, [el('button', { type: 'button', class: 'vt-tag', title: t('vault.tags.filterBy', { tag: it.tag }), on: { click: () => showTag(it.tag) } }, [icon('tag', 13), el('span', { text: it.tag })])]),
+						el('td', { class: 'vt-num', text: String(it.count) }),
+						el('td', { class: 'vt-tt-where', text: VS.tagWhere(t, it.vaults, S.vaults) }),
+						el('td', { class: 'vt-tt-acts' }, [
+							btn('btn-ghost btn-sm', t('vault.tags.show'), () => showTag(it.tag), { 'data-act': 'show' }),
+							it.canChange ? btn('btn-ghost btn-sm', t('vault.tags.rename'), () => retagDialog(it, true), { 'data-act': 'rename' }) : null,
+							it.canChange ? btn('btn-ghost btn-sm', t('vault.tags.remove'), () => retagDialog(it, false), { 'data-act': 'remove' }) : null,
+						]),
+					]));
+				}
+			}
+			drawRows();
+			box.appendChild(el('div', { class: 'card vt-card' }, [
+				el('span', { class: 'vt-desc', text: `${VS.plural(t, 'vault.tags.manageCount', index.length, { entries: VS.plural(t, 'vault.tags.inEntries', tagged) })} ${t('vault.tags.manageText')}` }),
+				el('label', { class: 'vt-search vt-search-page' }, [icon('search', 16), q]),
+				el('div', { class: 'vt-scroll' }, [table]),
+			]));
+			const untagged = Number(r.untagged) || 0;
+			if (untagged) {
+				box.appendChild(el('div', { class: 'vt-note vt-note-info vt-tags-untagged', id: 'vault-tags-untagged' }, [
+					el('span', { text: `${VS.plural(t, 'vault.tags.untaggedN', untagged)} ` }),
+					el('button', { type: 'button', class: 'vt-link', text: t('vault.tags.showUntagged'), on: { click: () => showTag(null, true) } }),
+				]));
+			}
+			if (focused) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+		}
+
+		/**
+		 * „Umbenennen“ / „Entfernen“: what it would do comes from vault.retag(…, { dryRun: true }) — the count per vault
+		 * (shared ones with their people), read-only vaults and entries of a later version that keep the tag, a merge.
+		 * The new name takes an existing tag's spelling (canonicalTag); main takes it as given.
+		 */
+		function retagDialog(it, rename) {
+			const index = S.tagsRes && Array.isArray(S.tagsRes.tags) ? S.tagsRes.tags : [];
+			const holders = S.vaults.filter((v) => v.canWrite && Object.prototype.hasOwnProperty.call(it.vaults || {}, v.id)).map((v) => v.id);
+			let scope = null;
+			let busy = false;
+			let seq = 0;
+			let timer = null;
+			let last = null;
+			const name = rename ? el('input', { class: 'inp', id: 'vault-retag-name', value: it.tag, maxlength: '200', autocomplete: 'off', spellcheck: 'false', on: { input: () => check(true) } }) : null;
+			const seg = holders.length > 1 ? el('div', { class: 'seg vt-chips', id: 'vault-retag-scope', role: 'radiogroup', 'aria-label': t('vault.tags.where') }) : null;
+			const info = el('div', { class: 'vt-note vt-note-info vt-note-acts', id: 'vault-retag-info', role: 'status' });
+			const merge = el('span', { class: 'vt-hint', id: 'vault-retag-merge' });
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const target = () => (rename ? VS.retagTarget(index, it.tag, name.value) : null);
+			function drawSeg() {
+				if (!seg) return;
+				clear(seg);
+				for (const vid of [null, ...holders]) {
+					const on = scope === vid;
+					seg.appendChild(el('button', { type: 'button', role: 'radio', class: on ? 'on' : '', 'aria-checked': on ? 'true' : 'false', 'data-scope': vid || 'all',
+						text: vid ? t('vault.tags.scopeOne', { vault: names().get(vid) || '…' }) : t('vault.tags.scopeAll'),
+						on: { click: () => { scope = vid; drawSeg(); check(false); } } }));
+				}
+			}
+			function paint(res, to) {
+				clear(info);
+				const same = rename && to === it.tag;
+				const go = d.buttons.go;
+				const n = res && res.ok ? Number(res.count) || 0 : 0;
+				if (go) {
+					go.textContent = rename ? t('vault.tags.renameGo') : VS.plural(t, 'vault.tags.removeGo', n);
+					go.disabled = busy || !res || !res.ok || !n || same || (rename && !to);
+				}
+				if (!res) { info.appendChild(el('span', { text: t('vault.tags.checking') })); merge.textContent = ''; return; }
+				if (!res.ok) { info.appendChild(el('span', { text: VS.errorText(res, t) })); merge.textContent = ''; return; }
+				const x = VS.retagInfo(t, res, { rename, tag: it.tag, target: to || '', vaults: S.vaults });
+				info.append(el('b', { text: x.main }), x.more.length ? el('span', { text: x.more.join(' ') }) : null);
+				merge.textContent = rename ? (same ? t('vault.tags.mergeHint') : x.merge) : '';
+			}
+			async function check(debounce) {
+				clearTimeout(timer);
+				const run = async () => {
+					const my = ++seq;
+					const to = target();
+					// the name as it is (or empty): what a rename would touch, the button stays off
+					const probe = rename && to && to !== it.tag ? to : null;
+					const res = await call(api.retag, it.tag, probe, { scope, dryRun: true });
+					if (my !== seq || !dlgOpen()) return;
+					last = { res, to };
+					paint(res, to);
+				};
+				if (debounce) { paint(null, target()); timer = setTimeout(run, 250); } else await run();
+			}
+			const dlgOpen = () => !!(d && d.el && d.el.isConnected);
+			async function go() {
+				const to = target();
+				if (busy || !last || !last.res || !last.res.ok || !Number(last.res.count) || (rename && (!to || to === it.tag))) return;
+				busy = true;
+				d.buttons.go.disabled = true;
+				err.textContent = '';
+				const r = await call(api.retag, it.tag, rename ? to : null, { scope });
+				busy = false;
+				if (!r.ok) { err.textContent = VS.errorText(r, t); check(false); return; }
+				closeDialog();
+				const done = VS.retagDone(t, r, rename);
+				toast(done.text, done.error ? 'error' : 'success');
+				// the list's filter follows the tag
+				if (S.tagFilter.tag && VS.tagKey(VS.cleanTag(S.tagFilter.tag)) === it.key) S.tagFilter = { tag: rename ? to : null, untagged: false };
+				S.tagsRev = null;
+				if (S.sub === 'tags') loadTags();
+			}
+			const title = rename ? t('vault.tags.renameTitle', { tag: it.tag }) : t('vault.tags.removeTitle', { tag: it.tag });
+			const d = dialog({
+				title,
+				body: [
+					rename ? el('div', { class: 'field' }, [el('label', { for: 'vault-retag-name', text: t('vault.tags.newName') }), name]) : null,
+					seg ? el('div', { class: 'field' }, [el('span', { class: 'lbl', text: t('vault.tags.where') }), seg]) : null,
+					info,
+					merge,
+					err,
+				],
+				actions: [
+					{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => closeDialog() },
+					{ id: 'go', label: rename ? t('vault.tags.renameGo') : VS.plural(t, 'vault.tags.removeGo', 0), cls: rename ? 'btn-pri' : 'btn-danger', run: () => go() },
+				],
+			});
+			d.el.classList.add('vt-dialog-wide');
+			d.buttons.go.id = 'vault-retag-go';
+			if (name) name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+			drawSeg();
+			paint(null, target());
+			check(false);
+		}
+
 		// ── Trash ────────────────────────────────────────────
 		function buildTrash() {
 			refs.page.appendChild(pageHead(t('vault.trash.title')));
@@ -2783,9 +3253,11 @@
 			const v = S.emView;
 			if (!v) { setSub('emergency'); return; }
 			refs.page.appendChild(pageHead(t('vault.em.viewTitle', { name: v.grantor.name }), [el('span', { class: 'chip c-warn', text: t('vault.em.readOnly') })]));
-			refs.emList = el('section', { class: 'card vt-list', 'aria-label': t('vault.list') });
+			refs.emList = el('section', { class: 'card vt-list', id: 'vault-em-list', 'aria-label': t('vault.list') });
 			refs.emDetail = el('section', { class: 'card vt-detail', 'aria-label': t('vault.entry') });
-			refs.page.appendChild(el('div', { class: 'vt-cols', style: 'padding-bottom:0' }, [refs.emList, refs.emDetail]));
+			// 1.7.0: the tags of this view (read-only, from its entries) filter its list
+			refs.emTagbar = el('div', { class: 'vt-tagrow', id: 'vault-em-tagbar', role: 'group', 'aria-label': t('vault.tags.filterLabel'), hidden: true });
+			refs.page.append(refs.emTagbar, el('div', { class: 'vt-cols', style: 'padding-bottom:0' }, [refs.emList, refs.emDetail]));
 			renderEmergencyList();
 			renderEmergencyDetail();
 		}
@@ -2794,9 +3266,26 @@
 			const v = S.emView;
 			if (!v || !refs.emList) return;
 			clear(refs.emList);
+			if (!v.tagFilter) v.tagFilter = { tag: null, untagged: false };
+			const f = v.tagFilter;
+			fillTagBar(refs.emTagbar, v.entries, v.entries, f, emPickTag, false);
 			if (!v.entries.length) { refs.emList.appendChild(el('div', { class: 'vt-empty', text: t('vault.trash.empty') })); return; }
+			const list = v.entries.filter((e) => VS.tagMatch(e, f));
+			if (!list.length) {
+				refs.emList.appendChild(el('div', { class: 'vt-empty' }, [
+					el('p', { text: VS.tagEmptyText(t, f, null) }),
+					el('button', { type: 'button', class: 'vt-link vt-link-center', text: t('vault.tags.reset'), on: { click: () => emPickTag(null) } }),
+				]));
+				return;
+			}
 			const nm = new Map(v.vaults.map((x) => [x.id, x.name || (x.kind === 'personal' ? t('vault.vaults.personal') : '…')]));
-			for (const e of v.entries) refs.emList.appendChild(entryRow(e, nm, { onClick: () => selectEmergency(e.id), selected: e.id === v.selId, showVault: v.vaults.length > 1 }));
+			for (const e of list) refs.emList.appendChild(entryRow(e, nm, { onClick: () => selectEmergency(e.id), selected: e.id === v.selId, showVault: v.vaults.length > 1, tagFilter: f }));
+		}
+
+		function emPickTag(tag, untagged) {
+			if (!S.emView) return;
+			S.emView.tagFilter = { tag: tag || null, untagged: !tag && untagged === true };
+			renderEmergencyList();
 		}
 
 		async function selectEmergency(id) {
@@ -2824,7 +3313,7 @@
 				return;
 			}
 			const vault = v.vaults.find((x) => x.id === v.detail.vaultId);
-			refs.emDetail.append(...detailNodes(v.detail, { vaultName: vault ? vault.name || '' : '', writable: false, emergencyId: v.id }));
+			refs.emDetail.append(...detailNodes(v.detail, { vaultName: vault ? vault.name || '' : '', writable: false, emergencyId: v.id, onTag: (tag) => emPickTag(tag) }));
 		}
 
 		// ── Import ───────────────────────────────────────────
@@ -2838,6 +3327,9 @@
 		function renderImport() {
 			const box = refs.impBox;
 			if (!box || !box.isConnected) return;
+			// the extra tag's field keeps its focus while the preview is drawn again
+			const ae = document.activeElement;
+			const keep = ae && ae.id === 'vault-import-extra' && box.contains(ae) ? { start: ae.selectionStart, end: ae.selectionEnd } : null;
 			clear(box);
 			const imp = S.imp;
 			const file = el('input', { type: 'file', accept: '.json,.csv,text/csv,application/json', id: 'vault-import-file', hidden: true, on: { change: (e) => readFile(e.target.files && e.target.files[0]) } });
@@ -2861,15 +3353,19 @@
 					el('div', { class: 'vt-chiprow' }, VS.importChips(t, res.counts).map((c) => el('span', { class: 'chip', text: c }))),
 					res.duplicates ? el('div', { class: 'vt-note vt-note-warn', text: VS.plural(t, 'vault.import.dupes', res.duplicates) }) : null,
 					el('div', { class: 'field' }, [el('label', { for: 'vault-import-vault', text: t('vault.import.into') }), sel]),
+					importTagsBlock(imp, res),
 					el('div', { class: 'vt-note vt-note-info', text: t('vault.import.info') }),
 				]);
 				const preview = (res.preview || []).slice(0, 50);
 				if (preview.length) {
-					const table = el('table', { class: 'vt-preview' }, [el('thead', null, [el('tr', null, [t('vault.field.title'), t('vault.field.username'), t('vault.field.url'), ''].map((h) => el('th', { text: h })))])]);
+					const withTags = preview.some((p) => Array.isArray(p.tags) && p.tags.length);
+					const heads = [t('vault.field.title'), t('vault.field.username'), t('vault.field.url'), withTags ? t('vault.field.tags') : null, ''].filter((h) => h !== null);
+					const table = el('table', { class: 'vt-preview', id: 'vault-import-preview' }, [el('thead', null, [el('tr', null, heads.map((h) => el('th', { text: h })))])]);
 					const tb = el('tbody');
 					for (const p of preview) {
 						tb.appendChild(el('tr', { class: p.duplicate ? 'is-dup' : '' }, [
 							el('td', { text: p.title || '…' }), el('td', { text: p.username || '' }), el('td', { text: p.host || '' }),
+							withTags ? el('td', { class: 'vt-td-tags' }, [rowTagsEl(p.tags, null) || el('span', { class: 'vt-hint', text: '–' })]) : null,
 							el('td', { text: p.duplicate ? t('vault.import.duplicate') : [p.hasTotp ? '2FA' : '', t(`vault.type.${VS.TYPES.includes(p.type) ? p.type : 'login'}`)].filter(Boolean).join(' · ') }),
 						]));
 					}
@@ -2883,13 +3379,77 @@
 				]));
 				box.appendChild(card);
 			}
+			if (keep) {
+				const x = box.querySelector('#vault-import-extra');
+				if (x) { x.focus(); try { x.setSelectionRange(keep.start, keep.end); } catch { /* no selection */ } }
+			}
+		}
+
+		/** The preview's choices (1.7.0) → the options of importParse / importPreview / importSave. */
+		const importOpts = (imp) => ({ keepTags: imp.keepTags !== false, extraTag: imp.extraTag || '', takeRecycled: imp.takeRecycled === true });
+
+		/**
+		 * „Ordner / Gruppen als Tags übernehmen“ (on) with the tags the file brings, „Einträge aus dem KeePass-Papierkorb
+		 * übernehmen“ (off, only when there are some), one more tag for every imported entry (optional, „Vorschlag“).
+		 */
+		function importTagsBlock(imp, res) {
+			const kids = [];
+			const takeKey = VS.importTagKey(res.tagsFrom);
+			const tg = res.tags && Array.isArray(res.tags.tags) ? res.tags : { tags: [], tagged: 0, untagged: 0 };
+			if (takeKey) {
+				const chips = tg.tags.slice(0, 30).map((x) => el('span', { class: 'chip vt-chip-sm vt-rtag', text: `${x.tag} · ${x.count}` }));
+				if (tg.tags.length > 30) chips.push(el('span', { class: 'chip vt-chip-sm vt-rtag', text: `+${tg.tags.length - 30}` }));
+				kids.push(el('label', { class: 'vt-check' }, [
+					el('input', { type: 'checkbox', id: 'vault-import-tags', checked: imp.keepTags !== false, on: { change: (e) => { imp.keepTags = e.target.checked; refreshPreview(); } } }),
+					el('span', null, [el('b', { class: 'vt-strong', text: t(takeKey) }), ` · ${VS.plural(t, 'vault.import.tagCount', tg.tags.length)}, ${VS.plural(t, 'vault.import.tagEntries', Number(tg.tagged) || 0)}`]),
+				]));
+				if (imp.keepTags !== false) {
+					kids.push(el('div', { class: 'vt-tagrow vt-indent', id: 'vault-import-taglist' }, chips));
+					if (Number(tg.untagged) > 0) kids.push(el('span', { class: 'vt-hint vt-indent', text: `${t('vault.import.untagged')}: ${VS.plural(t, 'vault.import.untaggedN', Number(tg.untagged))}` }));
+				}
+			}
+			if (Number(res.recycled) > 0) {
+				kids.push(el('label', { class: 'vt-check' }, [
+					el('input', { type: 'checkbox', id: 'vault-import-recycled', checked: imp.takeRecycled === true, on: { change: (e) => { imp.takeRecycled = e.target.checked; refreshPreview(); } } }),
+					el('span', { text: `${t('vault.import.recycled')} (${VS.plural(t, 'vault.import.recycledN', Number(res.recycled))})` }),
+				]));
+			}
+			const suggestion = t('vault.import.extraValue', { date: VS.dayText(VS.today(now()), locale()) });
+			const extra = el('input', {
+				class: 'inp', id: 'vault-import-extra', value: imp.extraTag || '', maxlength: '200', autocomplete: 'off', spellcheck: 'false',
+				placeholder: t('vault.import.extraPh', { tag: suggestion }),
+				on: { input: (e) => { imp.extraTag = e.target.value; previewSoon(); } },
+			});
+			kids.push(el('div', { class: 'field' }, [
+				el('label', { for: 'vault-import-extra', text: t('vault.import.extra') }),
+				el('div', { class: 'vt-pw vt-extra' }, [extra, btn('btn-sec btn-sm', t('vault.import.extraSuggest'), () => { imp.extraTag = suggestion; refreshPreview(); }, { id: 'vault-import-extra-suggest' })]),
+			]));
+			return el('div', { class: 'vt-import-tags', id: 'vault-import-tagbox' }, kids);
+		}
+
+		let previewTimer = null;
+		function previewSoon() {
+			clearTimeout(previewTimer);
+			previewTimer = setTimeout(() => refreshPreview(), 300);
+		}
+
+		/** A choice changed: the preview again from the parsed file (core importPreview, without the file again). */
+		async function refreshPreview() {
+			clearTimeout(previewTimer);
+			const imp = S.imp;
+			if (!imp || !imp.res || typeof api.importPreview !== 'function') return;
+			const my = (imp.seq = (imp.seq || 0) + 1);
+			const r = await call(api.importPreview, { vaultId: imp.vaultId, ...importOpts(imp) });
+			if (S.imp !== imp || imp.seq !== my) return;
+			if (r.ok) { imp.res = r; imp.error = null; } else imp.error = VS.errorText(r, t);
+			renderImport();
 		}
 
 		async function readFile(f) {
 			if (!f) return;
 			const vaultId = (S.imp && S.imp.vaultId) || defaultVault();
 			if (f.size > VS.MAX_IMPORT_BYTES) { S.imp = { name: f.name, vaultId, error: t('vault.import.tooLarge') }; renderImport(); return; }
-			S.imp = { name: f.name, vaultId, busy: 'vault.import.reading' };
+			S.imp = { name: f.name, vaultId, busy: 'vault.import.reading', keepTags: true, extraTag: '', takeRecycled: false };
 			renderImport();
 			let text = '';
 			try { text = await f.text(); } catch { text = ''; }
@@ -2904,7 +3464,7 @@
 			imp.busy = 'vault.import.reading';
 			imp.error = null;
 			renderImport();
-			const r = await call(api.importParse, imp.text, { vaultId: imp.vaultId });
+			const r = await call(api.importParse, imp.text, { vaultId: imp.vaultId, ...importOpts(imp) });
 			if (S.imp !== imp) return;
 			imp.busy = null;
 			if (r.ok) imp.res = r;
@@ -2917,7 +3477,8 @@
 			if (!imp || !imp.res || !imp.vaultId) return;
 			imp.busy = 'vault.import.saving';
 			renderImport();
-			const r = await call(api.importSave, imp.vaultId, { skipDuplicates: true });
+			clearTimeout(previewTimer);
+			const r = await call(api.importSave, imp.vaultId, { skipDuplicates: true, ...importOpts(imp) });
 			if (S.imp !== imp) return;
 			imp.busy = null;
 			if (!r.ok) { imp.error = VS.errorText(r, t); renderImport(); return; }

@@ -67,10 +67,10 @@
 	const localeTag = (locale) => (locale === 'en' ? 'en-GB' : 'de-DE');
 	const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-	/** t() of a counted text: `${key}.one` / `${key}.other` with {{ count }}. */
-	function plural(t, key, n) {
+	/** t() of a counted text: `${key}.one` / `${key}.other` with {{ count }} (and the params of `extra`). */
+	function plural(t, key, n, extra) {
 		const count = Number(n) || 0;
-		return t(`${key}.${count === 1 ? 'one' : 'other'}`, { count });
+		return t(`${key}.${count === 1 ? 'one' : 'other'}`, { ...(extra || {}), count });
 	}
 
 	// ── Avatars ──────────────────────────────────────────────
@@ -207,17 +207,301 @@
 		return words.every((w) => hay.includes(w));
 	}
 
-	/** The list of the page: one vault (or all) and the search text. */
-	function filterEntries(entries, { vaultId = null, query = '' } = {}) {
-		return (entries || []).filter((e) => (!vaultId || e.vaultId === vaultId) && matches(e, query));
+	/**
+	 * The list of the page: one vault (or all), the search text and (1.7.0) one tag or „Ohne Tag“ — all AND.
+	 * tag: a tag in any spelling; untagged: the entries without one.
+	 */
+	function filterEntries(entries, { vaultId = null, query = '', tag = null, untagged = false } = {}) {
+		const f = { tag, untagged };
+		return (entries || []).filter((e) => (!vaultId || e.vaultId === vaultId) && matches(e, query) && tagMatch(e, f));
 	}
 
-	/** Sections: favourites first (when there are some and no search), then all A–Z. */
-	function sections(entries, { query = '' } = {}) {
+	/** Sections: favourites first (when there are some, no search and no tag chosen), then all A–Z. */
+	function sections(entries, { query = '', tag = null, untagged = false } = {}) {
 		const list = entries || [];
 		const favs = list.filter((e) => e.fav);
-		if (!favs.length || str(query).trim()) return [{ key: 'all', items: list }];
+		if (!favs.length || str(query).trim() || tagFilterOn({ tag, untagged })) return [{ key: 'all', items: list }];
 		return [{ key: 'favorites', items: favs }, { key: 'all', items: list }];
+	}
+
+	// ── Tags (plugin gatecontrol-vault 1.7.0) ────────────────
+	// The same rules as core utils/vault.js (cleanTag … retagPlan), the portal and Android; the shared cases are
+	// @gatecontrol/client-core test/fixtures/tag-vectors.json. `tags`: a top-level array of strings on the entry,
+	// missing when there are none (never []); no hierarchy ("Privat/Familie" is one tag), no colours, no list of its
+	// own. Renaming / removing across vaults runs in main (core VaultService.retag).
+
+	const MAX_TAGS = 20;
+	const MAX_TAG_CHARS = 40;
+	const TAG_BLANK_RE = /[\u0000-\u001f\u007f,]/g;
+	const isString = (x) => typeof x === 'string';
+	const tagText = (v) => (typeof v === 'string' ? v : '');
+
+	/** One tag as every client writes it ('' when nothing is left). */
+	function cleanTag(raw) {
+		if (typeof raw !== 'string') return '';
+		const s = raw.normalize('NFC').replace(TAG_BLANK_RE, ' ').replace(/\s+/g, ' ').trim().replace(/^#+ ?/, '').trim();
+		return Array.from(s).slice(0, MAX_TAG_CHARS).join('').trim();
+	}
+
+	/** The key two tags are the same by ("Bank" = "bank"; "Büro" ≠ "Buro"). */
+	const tagKey = (s) => tagText(s).toLocaleLowerCase('de');
+
+	/** The stored order (and the order shown): German collation, base letters; equal ones by code units. */
+	function compareTags(a, b) {
+		const x = tagText(a);
+		const y = tagText(b);
+		const c = x.localeCompare(y, 'de', { sensitivity: 'base' });
+		if (c) return c;
+		if (x < y) return -1;
+		return x > y ? 1 : 0;
+	}
+
+	/** A list → the tags to store: cleaned, without doubles (the first spelling), at most 20, sorted. */
+	function normalizeTags(list) {
+		const out = [];
+		const seen = new Set();
+		const src = Array.isArray(list) ? list : [];
+		for (let i = 0; i < src.length && out.length < MAX_TAGS; i++) {
+			const s = cleanTag(src[i]);
+			const k = tagKey(s);
+			if (s && !seen.has(k)) {
+				seen.add(k);
+				out.push(s);
+			}
+		}
+		return out.sort(compareTags);
+	}
+
+	/** Can this version change an entry's tags? (none, or an array of strings; anything else is a later format) */
+	const tagsEditable = (d) => !d || d.tags === undefined || (Array.isArray(d.tags) && d.tags.every(isString));
+	/** The tags to show: the strings of `tags` (also of a later format). */
+	const entryTags = (d) => (d && Array.isArray(d.tags) ? d.tags.filter((s) => isString(s) && s !== '') : []);
+	const hasTagKey = (tags, key) => (Array.isArray(tags) ? tags : []).some((s) => tagKey(cleanTag(s)) === key);
+
+	/**
+	 * The tags of list summaries (their `tags`, `vaultId`) → [{ tag, key, count, vaults: { vaultId: n } }] in the stored
+	 * order. The name is the spelling most entries use (the first one seen on a tie).
+	 */
+	function tagIndex(summaries) {
+		const byKey = new Map();
+		for (const e of Array.isArray(summaries) ? summaries : []) {
+			const seen = new Set();
+			for (const raw of e && Array.isArray(e.tags) ? e.tags : []) {
+				const s = cleanTag(raw);
+				const k = tagKey(s);
+				if (!s || seen.has(k)) continue;
+				seen.add(k);
+				let it = byKey.get(k);
+				if (!it) {
+					it = { tag: s, key: k, count: 0, vaults: new Map(), spell: new Map() };
+					byKey.set(k, it);
+				}
+				it.count++;
+				const vid = e.vaultId == null ? '' : String(e.vaultId);
+				it.vaults.set(vid, (it.vaults.get(vid) || 0) + 1);
+				it.spell.set(s, (it.spell.get(s) || 0) + 1);
+			}
+		}
+		return [...byKey.values()].map((it) => {
+			let best = it.tag;
+			for (const [s, n] of it.spell) if (n > it.spell.get(best)) best = s;
+			return { tag: best, key: it.key, count: it.count, vaults: Object.fromEntries(it.vaults) };
+		}).sort((a, b) => compareTags(a.tag, b.tag));
+	}
+
+	/** The n tags with the most entries (the filter's chips beyond 8), shown in the stored order. */
+	function topTags(index, n) {
+		return (Array.isArray(index) ? index : []).slice().sort((a, b) => b.count - a.count || compareTags(a.tag, b.tag)).slice(0, n)
+			.sort((a, b) => compareTags(a.tag, b.tag));
+	}
+
+	/** The spelling a typed tag takes: an existing tag's ("bank" → "Bank"), else the cleaned text. */
+	function canonicalTag(index, typed) {
+		const s = cleanTag(typed);
+		const k = tagKey(s);
+		const hit = s ? (Array.isArray(index) ? index : []).find((it) => it.key === k) : null;
+		return hit ? hit.tag : s;
+	}
+
+	/**
+	 * The name „Umbenennen“ sends (main takes it as given): another existing tag's spelling (a merge, „bank“ → „Bank“),
+	 * the typed spelling when it is the same tag written differently („bank“ → „Bank“ of `from` itself), '' when empty.
+	 */
+	function retagTarget(index, from, typed) {
+		const s = cleanTag(typed);
+		if (!s) return '';
+		if (tagKey(s) === tagKey(cleanTag(from))) return s;
+		return canonicalTag(index, s);
+	}
+
+	const vaultCount = (it, vid) => (vid && Object.prototype.hasOwnProperty.call(it.vaults, vid) ? it.vaults[vid] : 0);
+
+	/**
+	 * Suggestions below the tag field → { items: [{ tag, count, here, vaults }], create }. Typed text: the tags that
+	 * start with it, then those that contain it — first the target vault's (count there, here: true), then the other
+	 * vaults' (count and vaults: { vaultId: n }); create: the new tag („Neuer Tag „…““) unless it exists. An empty field:
+	 * the 6 most used tags of the target vault. Tags the entry has are left out. o: { vaultId, taken: [tag], limit = 8 }
+	 */
+	function tagSuggestions(index, typed, o = {}) {
+		const x = o || {};
+		const vid = x.vaultId || null;
+		const all = Array.isArray(index) ? index : [];
+		const taken = new Set((Array.isArray(x.taken) ? x.taken : []).map((s) => tagKey(cleanTag(s))));
+		const q = cleanTag(typed);
+		const k = tagKey(q);
+		const free = all.filter((it) => !taken.has(it.key));
+		const inVault = (it) => vaultCount(it, vid) > 0;
+		const asHere = (it) => ({ tag: it.tag, count: vaultCount(it, vid), here: true, vaults: null });
+		if (!q) {
+			return { items: free.filter(inVault).sort((a, b) => vaultCount(b, vid) - vaultCount(a, vid) || compareTags(a.tag, b.tag)).slice(0, 6).map(asHere), create: null };
+		}
+		const rank = (a, b) => (a.key.startsWith(k) ? 0 : 1) - (b.key.startsWith(k) ? 0 : 1) || compareTags(a.tag, b.tag);
+		const hits = free.filter((it) => it.key.includes(k));
+		const here = hits.filter(inVault).sort(rank).map(asHere);
+		const other = hits.filter((it) => !inVault(it)).sort(rank).map((it) => ({ tag: it.tag, count: it.count, here: false, vaults: it.vaults }));
+		const exists = taken.has(k) || all.some((it) => it.key === k);
+		return { items: [...here, ...other].slice(0, x.limit || 8), create: exists ? null : q };
+	}
+
+	/** A tag added to an entry's list (the editor's order kept) → { tags, added, reason: null | 'empty' | 'double' | 'full' }. */
+	function addTag(list, raw) {
+		const tags = Array.isArray(list) ? list.slice() : [];
+		const s = cleanTag(raw);
+		if (!s) return { tags, added: false, reason: 'empty' };
+		if (hasTagKey(tags, tagKey(s))) return { tags, added: false, reason: 'double' };
+		if (tags.length >= MAX_TAGS) return { tags, added: false, reason: 'full' };
+		tags.push(s);
+		return { tags, added: true, reason: null };
+	}
+
+	/** Is a tag filter on? ({ tag } with something left after cleaning, or { untagged: true }) */
+	const tagFilterOn = (f) => !!(f && (f.untagged === true || cleanTag(f.tag)));
+
+	/** Does a summary pass the tag filter ({ tag: a tag (any spelling) } or { untagged: true }; neither: all)? AND with the rest. */
+	function tagMatch(e, f) {
+		const tags = e && Array.isArray(e.tags) ? e.tags : [];
+		if (f && f.untagged === true) return !tags.length;
+		const key = f && f.tag ? tagKey(cleanTag(f.tag)) : '';
+		return !key || hasTagKey(tags, key);
+	}
+
+	/**
+	 * The chip bar under the vault chips: the tags of what the vault / special filter / search leave (`base`) with their
+	 * counts (0 hidden, except the chosen one); more than 8 → the 8 most used (+ the chosen one) and „Alle Tags …“;
+	 * „Ohne Tag“ while some entry has none (or it is chosen). null: no bar — no entry of `stock` has a tag and none is
+	 * chosen. → { chips: [{ tag, key, count, on }], all: index of base, more, none, noneOn }
+	 */
+	function tagBar(stock, base, f) {
+		const sel = f && !f.untagged && cleanTag(f.tag) ? tagKey(cleanTag(f.tag)) : null;
+		const noneOn = !!(f && f.untagged === true);
+		const all = tagIndex(stock);
+		if (!all.length && !sel && !noneOn) return null;
+		const index = tagIndex(base);
+		let shown = index.length > 8 ? topTags(index, 8) : index;
+		if (sel && !shown.some((it) => it.key === sel)) {
+			// the chosen tag stays (with 0 here), in the spelling the entries use
+			const known = index.find((it) => it.key === sel) || all.find((it) => it.key === sel);
+			const hit = known && known.count && index.includes(known) ? known : { tag: known ? known.tag : cleanTag(f.tag), key: sel, count: 0, vaults: {} };
+			shown = shown.concat([hit]).sort((a, b) => compareTags(a.tag, b.tag));
+		}
+		const none = (base || []).filter((e) => !(Array.isArray(e.tags) && e.tags.length)).length;
+		return {
+			chips: shown.map((it) => ({ tag: it.tag, key: it.key, count: it.count, on: it.key === sel })),
+			all: index,
+			more: index.length > 8,
+			none: none || noneOn ? none : null,
+			noneOn,
+		};
+	}
+
+	/** A list row's tags: up to two and „+n“ (the chosen tag marked) → { shown: [{ tag, hit }], more, title }. */
+	function rowTags(tags, f) {
+		const list = (Array.isArray(tags) ? tags : []).filter((s) => isString(s) && s !== '');
+		const sel = f && !f.untagged && cleanTag(f.tag) ? tagKey(cleanTag(f.tag)) : null;
+		return {
+			shown: list.slice(0, 2).map((s) => ({ tag: s, hit: !!sel && tagKey(cleanTag(s)) === sel })),
+			more: Math.max(0, list.length - 2),
+			title: list.join(', '),
+		};
+	}
+
+	/** Where a tag is („Persönlich 3 · Eltern 1 (nur lesen)“), the vaults in the order of the page. */
+	function tagWhere(t, counts, vaults) {
+		const list = vaults || [];
+		const nm = vaultNames(list, t);
+		const order = list.map((v) => v.id);
+		const pos = (id) => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
+		return Object.keys(counts || {}).sort((a, b) => pos(a) - pos(b)).map((vid) => {
+			const v = list.find((x) => x.id === vid);
+			return `${nm.get(vid) || '…'} ${counts[vid]}${v && !v.canWrite ? ` ${t('vault.tags.readOnlySuffix')}` : ''}`;
+		}).join(' · ');
+	}
+
+	/** The people a vault is shared with (besides oneself): 0 for a personal vault. */
+	const sharedWith = (v) => (v && !v.personal && Array.isArray(v.members) ? Math.max(0, v.members.length - 1) : 0);
+
+	/**
+	 * The dialog's text from vault.retag(…, { dryRun: true }) ({ count, byVault, kept, locked, merge }) →
+	 * { main, more: [lines], merge } — „Ändert 1 Eintrag in „Haushalt“ (geteilt mit 2 Personen).“, the read-only vaults
+	 * that keep the tag, entries of a later version, the history note.
+	 */
+	function retagInfo(t, res, { rename = true, tag = '', target = '', vaults = [] } = {}) {
+		const r = res || {};
+		const nm = vaultNames(vaults, t);
+		const name = (vid) => nm.get(vid) || '…';
+		const n = Number(r.count) || 0;
+		const byVault = isObj(r.byVault) ? r.byVault : {};
+		// in the order of the page (personal first)
+		const order = vaults.map((v) => v.id);
+		const pos = (id) => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
+		const vids = Object.keys(byVault).sort((a, b) => pos(a) - pos(b));
+		const inKey = rename ? 'vault.tags.changeIn' : 'vault.tags.dropIn';
+		const nKey = rename ? 'vault.tags.changeN' : 'vault.tags.dropN';
+		const people = (vid) => sharedWith(vaults.find((v) => v.id === vid));
+		let main;
+		if (!n) main = t('vault.tags.nothing');
+		else if (vids.length === 1) {
+			const p = people(vids[0]);
+			main = `${plural(t, inKey, n, { vault: name(vids[0]) })}${p ? ` (${plural(t, 'vault.tags.sharedWith', p)})` : ''}.`;
+		} else {
+			main = `${plural(t, nKey, n)}: ${vids.map((vid) => {
+				const p = people(vid);
+				return `${t('vault.tags.vaultCount', { vault: name(vid), count: byVault[vid] })}${p ? ` (${plural(t, 'vault.tags.sharedWith', p)})` : ''}`;
+			}).join(' · ')}.`;
+		}
+		const more = [];
+		if (!rename && n) more.push(t('vault.tags.dropKeep'));
+		const kept = isObj(r.kept) ? r.kept : {};
+		for (const vid of Object.keys(kept)) more.push(plural(t, 'vault.tags.keptRo', kept[vid], { vault: name(vid), tag }));
+		if (Number(r.locked) > 0) more.push(plural(t, 'vault.tags.keptLocked', Number(r.locked), { tag }));
+		if (n) more.push(t('vault.tags.historyNote'));
+		return { main, more, merge: rename ? (r.merge ? t('vault.tags.mergeNow', { tag: target }) : t('vault.tags.mergeHint')) : null };
+	}
+
+	/** The toast after „Umbenennen“ / „Entfernen“ ({ saved, queued, failed }) → { text, error }. */
+	function retagDone(t, res, rename) {
+		const r = res || {};
+		const saved = Number(r.saved) || 0;
+		const queued = Number(r.queued) || 0;
+		const failed = Number(r.failed) || 0;
+		const parts = [plural(t, rename ? 'vault.tags.renamed' : 'vault.tags.removed', saved + queued)];
+		if (queued) parts.push(plural(t, 'vault.tags.queued', queued));
+		if (failed) parts.push(plural(t, 'vault.tags.failed', failed));
+		return { text: parts.join(' '), error: failed > 0 };
+	}
+
+	/** „Keine Einträge mit Tag „Bank“ in „Haushalt“.“ / „Keine Einträge ohne Tag.“ — scope: the vault's name or null. */
+	function tagEmptyText(t, f, scope) {
+		if (f && f.untagged === true) return scope ? t('vault.tags.emptyNoneIn', { vault: scope }) : t('vault.tags.emptyNone');
+		const tag = cleanTag(f && f.tag);
+		return scope ? t('vault.tags.emptyTagIn', { tag, vault: scope }) : t('vault.tags.emptyTag', { tag });
+	}
+
+	/** The import preview's switch: „Ordner / Gruppen / Sammlungen als Tags übernehmen“ (tagsFrom of the parse answer). */
+	function importTagKey(tagsFrom) {
+		const kinds = (Array.isArray(tagsFrom) ? tagsFrom : []).filter((k) => ['folders', 'collections', 'groups', 'tags'].includes(k));
+		if (!kinds.length) return null;
+		return `vault.import.take.${kinds.length > 1 ? 'mixed' : kinds[0]}`;
 	}
 
 	/** Filter chips: 'Alle · 214', then each vault with its count. */
@@ -435,7 +719,7 @@
 	 */
 	function emptyDraft(type, vaultId, opts = {}) {
 		const tp = TYPES.includes(type) ? type : 'login';
-		const d = { id: null, vaultId: vaultId || null, type: tp, title: '', fav: false, notes: '', urls: tp === 'login' ? [''] : [], apps: [], fields: {}, custom: [], extra: {} };
+		const d = { id: null, vaultId: vaultId || null, type: tp, title: '', fav: false, notes: '', urls: tp === 'login' ? [''] : [], apps: [], fields: {}, custom: [], tags: [], extra: {} };
 		if (tp === 'apikey') {
 			d.fields = { preset: PRESETS.includes(opts.preset) ? opts.preset : 'generic', remind: String(REMIND_DEFAULT) };
 			if (isoDay(opts.today)) d.fields.created = isoDay(opts.today);
@@ -444,7 +728,7 @@
 		return d;
 	}
 
-	const KNOWN = new Set(['v', 'type', 'title', 'fav', 'notes', 'urls', 'apps', 'fields', 'custom', 'match']);
+	const KNOWN = new Set(['v', 'type', 'title', 'fav', 'notes', 'urls', 'apps', 'fields', 'custom', 'match', 'tags']);
 
 	/** „Passt zu“ in the form: 'exact' (only this very address) or 'domain' (the default; also any value of a later version). */
 	const matchChoice = (draft) => (draft && draft.match === 'exact' ? 'exact' : 'domain');
@@ -459,7 +743,11 @@
 		return draft;
 	}
 
-	/** An entry ({ id, vaultId, data }) → draft (unknown keys kept in `extra`; `match` as it is, also a value of a later version). */
+	/**
+	 * An entry ({ id, vaultId, data }) → draft (unknown keys kept in `extra`; `match` as it is, also a value of a later
+	 * version). `tags`: the list to edit (normalised); tags of a later format stay as they are in `tagsRaw` (shown, not
+	 * edited).
+	 */
 	function draftFrom(entry) {
 		const d = (entry && entry.data) || {};
 		const extra = {};
@@ -478,8 +766,10 @@
 			apps: Array.isArray(d.apps) ? d.apps.map(str) : [],
 			fields: isObj(d.fields) ? Object.fromEntries(Object.entries(d.fields).map(([k, v]) => [k, str(v)])) : {},
 			custom: Array.isArray(d.custom) ? d.custom.filter(isObj).map((c) => ({ name: str(c.name), value: str(c.value), secret: c.secret === true })) : [],
+			tags: tagsEditable(d) ? normalizeTags(d.tags) : [],
 			extra,
 		};
+		if (!tagsEditable(d)) out.tagsRaw = JSON.parse(JSON.stringify(d.tags === undefined ? null : d.tags));
 		if (d.match !== undefined && d.match !== 'domain') out.match = d.match;
 		return out;
 	}
@@ -488,7 +778,8 @@
 	 * Draft → entry JSON v1 for vault:save. Fields of other types stay (a
 	 * changed type keeps what it had), empty values and empty custom rows go.
 	 * `match`: 'exact' is written, the domain (default) is left out, a value of
-	 * a later version stays unchanged.
+	 * a later version stays unchanged. `tags`: normalised, no key when there are
+	 * none (never []); a later format (`tagsRaw`) is written back as it was.
 	 */
 	function draftToData(draft) {
 		const d = draft || emptyDraft('login');
@@ -508,6 +799,11 @@
 			.map((c) => ({ name: str(c.name).trim(), value: str(c.value), secret: c.secret === true }))
 			.filter((c) => c.name !== '' || c.value !== '');
 		if (d.match !== undefined && d.match !== null && d.match !== 'domain') out.match = d.match;
+		if (d.tagsRaw !== undefined) out.tags = JSON.parse(JSON.stringify(d.tagsRaw));
+		else {
+			const tags = normalizeTags(d.tags);
+			if (tags.length) out.tags = tags;
+		}
 		return out;
 	}
 
@@ -1178,6 +1474,9 @@
 		PRESETS, ENVIRONMENTS, REMIND, REMIND_DEFAULT, EXPIRY_QUICK,
 		plural, letter, tone, hashCode, when, clockOf, minSec, headerText, lockText,
 		vaultNames, rowSub, entrySub, isKnown, envLabel, matches, filterEntries, sections, filterChips,
+		MAX_TAGS, MAX_TAG_CHARS, cleanTag, tagKey, compareTags, normalizeTags, tagsEditable, entryTags, tagIndex, topTags, canonicalTag,
+		retagTarget, tagSuggestions, addTag, tagFilterOn, tagMatch, tagBar, rowTags, tagWhere, sharedWith, retagInfo, retagDone, tagEmptyText,
+		importTagKey,
 		presetOf, apikeyLabel, presetCustom, applyPreset, applyDetection, detectHint, isoDay, today, addDays, dayText, remindDays,
 		expiryOf, expiryTag, expiryValue, expiryNotice, expiringEntries, expiryBanner, expiringSub, scopeList, quickExpiry, quickChoiceOf,
 		envAvailable, rotated, secretNotes, specialList,

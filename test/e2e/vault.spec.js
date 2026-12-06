@@ -135,7 +135,7 @@ test.describe('vault', () => {
     const answer = (list) => app.evaluate((_e, l) => { globalThis.__gcE2E.hello.fake.answers.push(...l); }, list);
     const openSettings = async () => {
       await page.locator('#vault-more').click();
-      await page.locator('.vt-menu .vt-mi').nth(4).click(); // Einstellungen / Settings
+      await page.locator('#vault-menu-settings').click(); // Einstellungen / Settings
       await expect(page.locator('#vault-settings')).toBeVisible();
     };
 
