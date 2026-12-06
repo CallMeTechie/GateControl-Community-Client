@@ -280,7 +280,8 @@
       "import": "Import",
       "trash": "Trash",
       "settings": "Settings",
-      "sync": "Sync now"
+      "sync": "Sync now",
+      "tags": "Manage tags"
     },
     "filter": {
       "label": "Vault",
@@ -350,7 +351,8 @@
       "envName": "Variable name",
       "expires": "Expires",
       "created": "Created",
-      "rotated": "Last rotated"
+      "rotated": "Last rotated",
+      "tags": "Tags"
     },
     "custom": {
       "title": "More fields",
@@ -658,7 +660,36 @@
       "apikeys": {
         "one": "{{ count }} API key",
         "other": "{{ count }} API keys"
-      }
+      },
+      "take": {
+        "folders": "Take the folders as tags",
+        "collections": "Take the collections as tags",
+        "groups": "Take the groups as tags",
+        "tags": "Take the tags",
+        "mixed": "Take the folders and collections as tags"
+      },
+      "tagCount": {
+        "one": "{{ count }} tag",
+        "other": "{{ count }} tags"
+      },
+      "tagEntries": {
+        "one": "{{ count }} entry",
+        "other": "{{ count }} entries"
+      },
+      "untagged": "No tag",
+      "untaggedN": {
+        "one": "{{ count }} entry – gets no tag",
+        "other": "{{ count }} entries – get no tag"
+      },
+      "recycled": "Also import the entries in KeePass’s recycle bin",
+      "recycledN": {
+        "one": "{{ count }} entry",
+        "other": "{{ count }} entries"
+      },
+      "extra": "Also give every imported entry the tag",
+      "extraPh": "optional, e.g. “{{ tag }}”",
+      "extraValue": "Import {{ date }}",
+      "extraSuggest": "Suggestion"
     },
     "settings": {
       "title": "Vault settings",
@@ -1014,6 +1045,131 @@
         "none": "Nothing was found in this note any more.",
         "dismiss": "Dismiss"
       }
+    },
+    "tags": {
+      "title": "Manage tags",
+      "filterLabel": "Filter by tag",
+      "manage": "Manage tags",
+      "allTags": "All tags …",
+      "allTitle": "All tags",
+      "search": "Search tags",
+      "none": "No tag",
+      "lineVault": "Vault",
+      "lineAll": "All vaults",
+      "lineTag": "Tag",
+      "lineCount": {
+        "one": "{{ shown }} of {{ count }} entry",
+        "other": "{{ shown }} of {{ count }} entries"
+      },
+      "reset": "Reset filter",
+      "emptyTag": "No entries with the tag “{{ tag }}”.",
+      "emptyTagIn": "No entries with the tag “{{ tag }}” in “{{ vault }}”.",
+      "emptyNone": "No entries without a tag.",
+      "emptyNoneIn": "No entries without a tag in “{{ vault }}”.",
+      "filterBy": "Filter the list by “{{ tag }}”",
+      "foreign": "A newer version wrote these tags – they stay as they are and cannot be edited here.",
+      "add": "Add a tag",
+      "addMore": "Add another tag",
+      "full": "20 tags per entry at most.",
+      "fullHint": "20 tags per entry at most – remove one to add another.",
+      "hint": "Enter, comma or Tab adds · Backspace removes the last one · at most 20 tags of 40 characters each. Everyone who sees this vault sees its tags.",
+      "emptyHint": "No tags yet – type a name and press Enter. Tags show as filters above the list.",
+      "removeOne": "Remove the tag “{{ tag }}”",
+      "suggestions": "Suggestions",
+      "suggHere": "In “{{ vault }}”",
+      "suggOther": "In other vaults",
+      "newTag": "New tag “{{ tag }}”",
+      "enter": "Enter",
+      "nEntries": {
+        "one": "{{ count }} entry",
+        "other": "{{ count }} entries"
+      },
+      "readOnlySuffix": "(read only)",
+      "manageEmptyTitle": "No tags yet",
+      "manageEmptyText": "Give entries tags such as “Bank” or “Work” while editing them. Folders from Bitwarden and groups from KeePass become tags on import.",
+      "import": "Import …",
+      "show": "Show",
+      "rename": "Rename",
+      "remove": "Remove",
+      "manageCount": {
+        "one": "{{ count }} tag in {{ entries }}.",
+        "other": "{{ count }} tags in {{ entries }}."
+      },
+      "inEntries": {
+        "one": "{{ count }} entry",
+        "other": "{{ count }} entries"
+      },
+      "manageText": "Renaming and removing change the entries in every vault you may write to. Read-only vaults stay as they are.",
+      "untaggedN": {
+        "one": "{{ count }} entry has no tag.",
+        "other": "{{ count }} entries have no tag."
+      },
+      "showUntagged": "show",
+      "colTag": "Tag",
+      "colEntries": "Entries",
+      "colVaults": "Vaults",
+      "scopeAll": "All vaults I may write to",
+      "scopeOne": "Only “{{ vault }}”",
+      "where": "Where",
+      "newName": "New name",
+      "renameTitle": "Rename the tag “{{ tag }}”",
+      "removeTitle": "Remove the tag “{{ tag }}”?",
+      "renameGo": "Rename",
+      "removeGo": {
+        "one": "Remove from {{ count }} entry",
+        "other": "Remove from {{ count }} entries"
+      },
+      "checking": "Checking …",
+      "nothing": "No entry you may change carries this tag.",
+      "changeIn": {
+        "one": "Changes {{ count }} entry in “{{ vault }}”",
+        "other": "Changes {{ count }} entries in “{{ vault }}”"
+      },
+      "changeN": {
+        "one": "Changes {{ count }} entry",
+        "other": "Changes {{ count }} entries"
+      },
+      "dropIn": {
+        "one": "The tag is removed from {{ count }} entry in “{{ vault }}”",
+        "other": "The tag is removed from {{ count }} entries in “{{ vault }}”"
+      },
+      "dropN": {
+        "one": "The tag is removed from {{ count }} entry",
+        "other": "The tag is removed from {{ count }} entries"
+      },
+      "dropKeep": "The entries themselves stay.",
+      "sharedWith": {
+        "one": "shared with {{ count }} person",
+        "other": "shared with {{ count }} people"
+      },
+      "keptRo": {
+        "one": "{{ count }} entry in “{{ vault }}” (read only) keeps “{{ tag }}”.",
+        "other": "{{ count }} entries in “{{ vault }}” (read only) keep “{{ tag }}”."
+      },
+      "keptLocked": {
+        "one": "{{ count }} entry of a newer version keeps “{{ tag }}”.",
+        "other": "{{ count }} entries of a newer version keep “{{ tag }}”."
+      },
+      "historyNote": "Each change is a new version in the history.",
+      "mergeHint": "If the name exists already, the tags are merged.",
+      "mergeNow": "“{{ tag }}” exists already – both tags are merged. Entries with both keep one.",
+      "renamed": {
+        "one": "{{ count }} entry changed.",
+        "other": "{{ count }} entries changed."
+      },
+      "removed": {
+        "one": "Tag removed from {{ count }} entry.",
+        "other": "Tag removed from {{ count }} entries."
+      },
+      "queued": {
+        "one": "{{ count }} change goes out with the next sync.",
+        "other": "{{ count }} changes go out with the next sync."
+      },
+      "failed": {
+        "one": "{{ count }} entry could not be changed.",
+        "other": "{{ count }} entries could not be changed."
+      },
+      "vaultCount": "“{{ vault }}” {{ count }}"
     }
   }
 }

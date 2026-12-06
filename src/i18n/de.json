@@ -280,7 +280,8 @@
       "import": "Importieren",
       "trash": "Papierkorb",
       "settings": "Einstellungen",
-      "sync": "Jetzt abgleichen"
+      "sync": "Jetzt abgleichen",
+      "tags": "Tags verwalten"
     },
     "filter": {
       "label": "Tresor",
@@ -350,7 +351,8 @@
       "envName": "Variablenname",
       "expires": "Läuft ab",
       "created": "Erstellt",
-      "rotated": "Zuletzt rotiert"
+      "rotated": "Zuletzt rotiert",
+      "tags": "Tags"
     },
     "custom": {
       "title": "Weitere Felder",
@@ -658,7 +660,36 @@
       "apikeys": {
         "one": "{{ count }} API-Key",
         "other": "{{ count }} API-Keys"
-      }
+      },
+      "take": {
+        "folders": "Ordner als Tags übernehmen",
+        "collections": "Sammlungen als Tags übernehmen",
+        "groups": "Gruppen als Tags übernehmen",
+        "tags": "Tags übernehmen",
+        "mixed": "Ordner und Sammlungen als Tags übernehmen"
+      },
+      "tagCount": {
+        "one": "{{ count }} Tag",
+        "other": "{{ count }} Tags"
+      },
+      "tagEntries": {
+        "one": "{{ count }} Eintrag",
+        "other": "{{ count }} Einträge"
+      },
+      "untagged": "Ohne Tag",
+      "untaggedN": {
+        "one": "{{ count }} Eintrag – bekommt keinen Tag",
+        "other": "{{ count }} Einträge – bekommen keinen Tag"
+      },
+      "recycled": "Einträge aus dem KeePass-Papierkorb übernehmen",
+      "recycledN": {
+        "one": "{{ count }} Eintrag",
+        "other": "{{ count }} Einträge"
+      },
+      "extra": "Allen importierten Einträgen zusätzlich den Tag",
+      "extraPh": "optional, z. B. „{{ tag }}“",
+      "extraValue": "Import {{ date }}",
+      "extraSuggest": "Vorschlag"
     },
     "settings": {
       "title": "Vault-Einstellungen",
@@ -1014,6 +1045,131 @@
         "none": "In dieser Notiz wurde nichts mehr gefunden.",
         "dismiss": "Ausblenden"
       }
+    },
+    "tags": {
+      "title": "Tags verwalten",
+      "filterLabel": "Nach Tag filtern",
+      "manage": "Tags verwalten",
+      "allTags": "Alle Tags …",
+      "allTitle": "Alle Tags",
+      "search": "Tags durchsuchen",
+      "none": "Ohne Tag",
+      "lineVault": "Tresor",
+      "lineAll": "Alle Tresore",
+      "lineTag": "Tag",
+      "lineCount": {
+        "one": "{{ shown }} von {{ count }} Eintrag",
+        "other": "{{ shown }} von {{ count }} Einträgen"
+      },
+      "reset": "Filter zurücksetzen",
+      "emptyTag": "Keine Einträge mit Tag „{{ tag }}“.",
+      "emptyTagIn": "Keine Einträge mit Tag „{{ tag }}“ in „{{ vault }}“.",
+      "emptyNone": "Keine Einträge ohne Tag.",
+      "emptyNoneIn": "Keine Einträge ohne Tag in „{{ vault }}“.",
+      "filterBy": "Liste nach „{{ tag }}“ filtern",
+      "foreign": "Diese Tags hat eine neuere Version geschrieben – sie bleiben unverändert und lassen sich hier nicht bearbeiten.",
+      "add": "Tag hinzufügen",
+      "addMore": "Weiteren Tag hinzufügen",
+      "full": "Höchstens 20 Tags je Eintrag.",
+      "fullHint": "Höchstens 20 Tags je Eintrag – entferne einen, um einen neuen hinzuzufügen.",
+      "hint": "Enter, Komma oder Tab übernimmt · Rücktaste entfernt den letzten · höchstens 20 Tags mit je 40 Zeichen. Tags sieht jeder, der diesen Tresor sieht.",
+      "emptyHint": "Noch keine Tags – Namen tippen und Enter drücken. Tags erscheinen als Filter über der Liste.",
+      "removeOne": "Tag „{{ tag }}“ entfernen",
+      "suggestions": "Vorschläge",
+      "suggHere": "In „{{ vault }}“",
+      "suggOther": "In anderen Tresoren",
+      "newTag": "Neuer Tag „{{ tag }}“",
+      "enter": "Enter",
+      "nEntries": {
+        "one": "{{ count }} Eintrag",
+        "other": "{{ count }} Einträge"
+      },
+      "readOnlySuffix": "(nur lesen)",
+      "manageEmptyTitle": "Noch keine Tags",
+      "manageEmptyText": "Gib Einträgen beim Bearbeiten Tags wie „Bank“ oder „Arbeit“. Ordner aus Bitwarden und Gruppen aus KeePass werden beim Import automatisch zu Tags.",
+      "import": "Importieren …",
+      "show": "Anzeigen",
+      "rename": "Umbenennen",
+      "remove": "Entfernen",
+      "manageCount": {
+        "one": "{{ count }} Tag in {{ entries }}.",
+        "other": "{{ count }} Tags in {{ entries }}."
+      },
+      "inEntries": {
+        "one": "{{ count }} Eintrag",
+        "other": "{{ count }} Einträgen"
+      },
+      "manageText": "Umbenennen und Entfernen ändern die Einträge in allen Tresoren, in denen du schreiben darfst. Tresore mit „Nur lesen“ bleiben, wie sie sind.",
+      "untaggedN": {
+        "one": "{{ count }} Eintrag hat keinen Tag.",
+        "other": "{{ count }} Einträge haben keinen Tag."
+      },
+      "showUntagged": "anzeigen",
+      "colTag": "Tag",
+      "colEntries": "Einträge",
+      "colVaults": "Tresore",
+      "scopeAll": "Alle Tresore mit Schreibrecht",
+      "scopeOne": "Nur „{{ vault }}“",
+      "where": "Wo",
+      "newName": "Neuer Name",
+      "renameTitle": "Tag „{{ tag }}“ umbenennen",
+      "removeTitle": "Tag „{{ tag }}“ entfernen?",
+      "renameGo": "Umbenennen",
+      "removeGo": {
+        "one": "Von {{ count }} Eintrag entfernen",
+        "other": "Von {{ count }} Einträgen entfernen"
+      },
+      "checking": "Wird geprüft …",
+      "nothing": "Kein Eintrag, den du ändern darfst, trägt diesen Tag.",
+      "changeIn": {
+        "one": "Ändert {{ count }} Eintrag in „{{ vault }}“",
+        "other": "Ändert {{ count }} Einträge in „{{ vault }}“"
+      },
+      "changeN": {
+        "one": "Ändert {{ count }} Eintrag",
+        "other": "Ändert {{ count }} Einträge"
+      },
+      "dropIn": {
+        "one": "Der Tag wird von {{ count }} Eintrag in „{{ vault }}“ entfernt",
+        "other": "Der Tag wird von {{ count }} Einträgen in „{{ vault }}“ entfernt"
+      },
+      "dropN": {
+        "one": "Der Tag wird von {{ count }} Eintrag entfernt",
+        "other": "Der Tag wird von {{ count }} Einträgen entfernt"
+      },
+      "dropKeep": "Die Einträge selbst bleiben erhalten.",
+      "sharedWith": {
+        "one": "geteilt mit {{ count }} Person",
+        "other": "geteilt mit {{ count }} Personen"
+      },
+      "keptRo": {
+        "one": "{{ count }} Eintrag in „{{ vault }}“ (nur lesen) behält „{{ tag }}“.",
+        "other": "{{ count }} Einträge in „{{ vault }}“ (nur lesen) behalten „{{ tag }}“."
+      },
+      "keptLocked": {
+        "one": "{{ count }} Eintrag einer neueren Version behält „{{ tag }}“.",
+        "other": "{{ count }} Einträge einer neueren Version behalten „{{ tag }}“."
+      },
+      "historyNote": "Jede Änderung ist eine neue Fassung im Verlauf.",
+      "mergeHint": "Gibt es den Namen schon, werden die Tags zusammengeführt.",
+      "mergeNow": "„{{ tag }}“ gibt es schon – beide Tags werden zusammengeführt. Einträge mit beiden behalten einen.",
+      "renamed": {
+        "one": "{{ count }} Eintrag geändert.",
+        "other": "{{ count }} Einträge geändert."
+      },
+      "removed": {
+        "one": "Tag von {{ count }} Eintrag entfernt.",
+        "other": "Tag von {{ count }} Einträgen entfernt."
+      },
+      "queued": {
+        "one": "{{ count }} Änderung geht beim nächsten Abgleich raus.",
+        "other": "{{ count }} Änderungen gehen beim nächsten Abgleich raus."
+      },
+      "failed": {
+        "one": "{{ count }} Eintrag konnte nicht geändert werden.",
+        "other": "{{ count }} Einträge konnten nicht geändert werden."
+      },
+      "vaultCount": "„{{ vault }}“ {{ count }}"
     }
   }
 }

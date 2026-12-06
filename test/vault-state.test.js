@@ -4,7 +4,8 @@
 // no DOM): fields per type, list filter / sections / chips, quick search ranking
 // and its keys (Enter, Strg+B / T / O, ↑ ↓, Esc), the edit draft ↔ entry JSON v1,
 // header / footer texts, strength and master password rule, errors, emergency
-// texts, import summary, push targets, Wi-Fi scan, 2FA from a QR code, Windows Hello; that the
+// texts, import summary, push targets, Wi-Fi scan, 2FA from a QR code, Windows Hello, tags (plugin 1.7.0, checked
+// against the shared @gatecontrol/client-core test/fixtures/tag-vectors.json); that the
 // page loads the Vault scripts, that the views never use innerHTML, and that
 // every vault.* key they use exists in both app locales.
 
@@ -251,7 +252,8 @@ describe('detail and edit draft', () => {
     };
     const d = VS.draftFrom(entry);
     assert.equal(d.id, entry.id);
-    assert.deepEqual(d.extra, { tags: ['dev'], future: { x: 1 } });
+    assert.deepEqual(d.extra, { future: { x: 1 } });
+    assert.deepEqual(d.tags, ['dev']);
     d.custom.push({ name: '', value: '', secret: false });
     d.urls.push('  ');
     const out = VS.draftToData(d);
@@ -590,7 +592,12 @@ describe('page wiring', () => {
   it('every vault.* key the views use exists in de and en', () => {
     const APIKEY_PLURALS = ['vault.import.apikeys', 'vault.apikey.expiry.soon', 'vault.apikey.expiry.expired', 'vault.apikey.tag.soon', 'vault.apikey.in',
       'vault.apikey.banner.expired', 'vault.apikey.banner.soon', 'vault.apikey.banner.soonAlso', 'vault.apikey.notes.banner', 'vault.apikey.notes.found',
-      'vault.apikey.notes.createN', 'vault.apikey.notes.go', 'vault.apikey.notes.done'];
+      'vault.apikey.notes.createN', 'vault.apikey.notes.go', 'vault.apikey.notes.done',
+      // tags (1.7.0)
+      'vault.tags.lineCount', 'vault.tags.nEntries', 'vault.tags.manageCount', 'vault.tags.inEntries', 'vault.tags.untaggedN', 'vault.tags.removeGo',
+      'vault.tags.changeIn', 'vault.tags.changeN', 'vault.tags.dropIn', 'vault.tags.dropN', 'vault.tags.sharedWith', 'vault.tags.keptRo',
+      'vault.tags.keptLocked', 'vault.tags.renamed', 'vault.tags.removed', 'vault.tags.queued', 'vault.tags.failed',
+      'vault.import.tagCount', 'vault.import.tagEntries', 'vault.import.untaggedN', 'vault.import.recycledN'];
     const flat = (o, pre = '', out = {}) => { for (const [k, v] of Object.entries(o)) { const key = pre ? `${pre}.${k}` : k; if (v && typeof v === 'object') flat(v, key, out); else out[key] = v; } return out; };
     const de = flat(JSON.parse(read('src', 'i18n', 'de.json')));
     const en = flat(JSON.parse(read('src', 'i18n', 'en.json')));
@@ -616,6 +623,7 @@ describe('page wiring', () => {
     for (const [q] of VS.EXPIRY_QUICK) keys.add(`vault.apikey.quick.${q}`);
     for (const k of ['github-classic', 'github-fine', 'github-oauth', 'aws-key-id', 'aws-temp-key-id', 'stripe-live', 'stripe-test', 'gitlab-pat', 'slack-bot', 'slack-user', 'ssh-private', 'ssh-public', 'pem-private', 'pem']) keys.add(`vault.apikey.kind.${k}`);
     for (const p of VS.PRESETS) for (const c of VS.presetCustom(p, (k) => k)) keys.add(c.name);
+    for (const k of [['folders'], ['collections'], ['groups'], ['tags'], ['folders', 'collections']]) keys.add(VS.importTagKey(k));
     // errorText table
     const state = read('src', 'renderer', 'vault-state.js');
     for (const m of state.matchAll(/'(vault\.(?:err|import|hello(?:\.reason)?)\.[A-Za-z]+)'/g)) keys.add(m[1]);
@@ -780,5 +788,160 @@ describe('API keys (type apikey) and entries of a later version', () => {
     assert.equal('expires' in VS.rotated({ type: 'apikey', fields: { expires: '2026-12-01' } }, 'n', '', now).fields, false, '„Läuft nicht ab“');
     assert.deepEqual(VS.secretNotes([sum({ type: 'note', secretNotes: 2 }), sum({ type: 'note', secretNotes: 0 }), sum({ type: 'note', secretNotes: 1, trashed: true })]).length, 1);
     assert.deepEqual(VS.importChips(t, { apikeys: 2 }), ['vault.import.apikeys.other(count=2)']);
+  });
+});
+
+describe('tags (plugin 1.7.0)', () => {
+  // the shared cases of the plugin, the core and Android (a copy in @gatecontrol/client-core, unchanged)
+  function coreDir() {
+    try {
+      return path.dirname(require.resolve('@gatecontrol/client-core/package.json', { paths: [ROOT] }));
+    } catch {
+      return path.join(ROOT, '..', 'gatecontrol-client-core');
+    }
+  }
+  const vectors = JSON.parse(fs.readFileSync(path.join(coreDir(), 'test', 'fixtures', 'tag-vectors.json'), 'utf8'));
+  const V1 = 'a'.repeat(20);
+  const V2 = 'b'.repeat(20);
+  const V3 = 'c'.repeat(20);
+  const s = (id, vaultId, tags, extra) => ({ id, vaultId, title: id, tags, ...(extra || {}) });
+
+  it('tag-vectors.json: version and limits', () => {
+    assert.equal(vectors.version, 1);
+    assert.equal(VS.MAX_TAGS, vectors.limits.maxTags);
+    assert.equal(VS.MAX_TAG_CHARS, vectors.limits.maxChars);
+  });
+
+  it('tag-vectors.json: cleanTag, normalizeTags, sameTag', () => {
+    for (const c of vectors.cleanTag) assert.equal(VS.cleanTag(c.in), c.out, JSON.stringify(c.in));
+    for (const c of vectors.normalizeTags) assert.deepEqual(VS.normalizeTags(c.in), c.out, JSON.stringify(c.in));
+    for (const c of vectors.sameTag) assert.equal(VS.tagKey(VS.cleanTag(c.a)) === VS.tagKey(VS.cleanTag(c.b)), c.same, `${c.a} / ${c.b}`);
+  });
+
+  it('tag-vectors.json: entry → draft → entry JSON (no key when empty, a later format kept and not edited)', () => {
+    for (const c of vectors.entry) {
+      const entry = { id: 'e'.repeat(20), vaultId: V1, data: c.in };
+      const d = VS.draftFrom(entry);
+      assert.equal(d.tagsRaw === undefined, c.editable, c.$comment);
+      assert.equal(VS.tagsEditable(c.in), c.editable, c.$comment);
+      const out = VS.draftToData(d);
+      assert.equal(Object.prototype.hasOwnProperty.call(out, 'tags'), c.hasKey, c.$comment);
+      assert.deepEqual(c.hasKey ? out.tags : null, c.stored, c.$comment);
+      assert.deepEqual(VS.entryTags(out), c.shown, c.$comment);
+      assert.equal('tags' in out.fields, false, c.$comment);
+      // saved again: the same JSON (no phantom change)
+      assert.deepEqual(VS.draftToData(VS.draftFrom({ ...entry, data: out })), out, c.$comment);
+      assert.equal(VS.draftChanged(VS.draftFrom({ ...entry, data: out }), VS.draftFrom({ ...entry, data: out })), false, c.$comment);
+    }
+  });
+
+  it('tag-vectors.json: the rename target is the cleaned name (main takes it as given)', () => {
+    for (const c of vectors.retag) if (c.to !== null) assert.equal(VS.retagTarget([], c.from, c.to), VS.cleanTag(c.to), JSON.stringify(c));
+  });
+
+  it('draft: a new entry has no tags; added tags are normalised and sorted; none → no key', () => {
+    const d = VS.emptyDraft('login', V1);
+    assert.deepEqual(d.tags, []);
+    assert.equal('tags' in VS.draftToData(d), false);
+    d.tags = ['Versicherung', ' #bank', 'Bank'];
+    assert.deepEqual(VS.draftToData(d).tags, ['bank', 'Versicherung']);
+    assert.equal(VS.draftChanged(d, VS.emptyDraft('login', V1)), true);
+  });
+
+  it('addTag: empty, double (any spelling), full at 20', () => {
+    assert.deepEqual(VS.addTag(['Bank'], ' ,'), { tags: ['Bank'], added: false, reason: 'empty' });
+    assert.deepEqual(VS.addTag(['Bank'], 'BANK'), { tags: ['Bank'], added: false, reason: 'double' });
+    assert.deepEqual(VS.addTag(['Bank'], '#Finanzen'), { tags: ['Bank', 'Finanzen'], added: true, reason: null });
+    const full = Array.from({ length: 20 }, (_, i) => `t${i}`);
+    assert.equal(VS.addTag(full, 'neu').reason, 'full');
+  });
+
+  it('tagIndex, canonicalTag, retagTarget: the spelling most entries use, merge onto it', () => {
+    const list = [s('1', V1, ['Bank', 'Netzwerk']), s('2', V1, ['bank']), s('3', V2, ['Bank']), s('4', V2, [])];
+    const idx = VS.tagIndex(list);
+    assert.deepEqual(idx.map((x) => [x.tag, x.count, x.vaults]), [['Bank', 3, { [V1]: 2, [V2]: 1 }], ['Netzwerk', 1, { [V1]: 1 }]]);
+    assert.equal(VS.canonicalTag(idx, ' bank'), 'Bank');
+    assert.equal(VS.canonicalTag(idx, 'Neu'), 'Neu');
+    // renaming "Netzwerk" onto "bank": the existing spelling; "Bank" written differently: as typed
+    assert.equal(VS.retagTarget(idx, 'Netzwerk', 'BANK'), 'Bank');
+    assert.equal(VS.retagTarget(idx, 'Bank', 'BANK'), 'BANK');
+    assert.equal(VS.retagTarget(idx, 'Bank', ' , '), '');
+    assert.deepEqual(VS.topTags([{ tag: 'a', key: 'a', count: 1 }, { tag: 'b', key: 'b', count: 5 }, { tag: 'c', key: 'c', count: 3 }], 2).map((x) => x.tag), ['b', 'c']);
+  });
+
+  it('tagSuggestions: the target vault first, then other vaults, then „Neuer Tag“; empty field: the 6 most used here', () => {
+    const idx = VS.tagIndex([s('1', V1, ['Versicherung']), s('2', V2, ['Server', 'Verein']), s('3', V3, ['Server'])]);
+    const r = VS.tagSuggestions(idx, 'ver', { vaultId: V1, taken: [] });
+    assert.deepEqual(r.items.map((x) => [x.tag, x.here, x.count]), [['Versicherung', true, 1], ['Verein', false, 1], ['Server', false, 2]]);
+    assert.equal(r.create, 'ver');
+    assert.equal(VS.tagSuggestions(idx, 'server', { vaultId: V1 }).create, null);
+    assert.deepEqual(VS.tagSuggestions(idx, 'ver', { vaultId: V1, taken: ['versicherung'] }).items.map((x) => x.tag), ['Verein', 'Server']);
+    assert.deepEqual(VS.tagSuggestions(idx, '', { vaultId: V2 }).items.map((x) => x.tag), ['Server', 'Verein']);
+    assert.equal(VS.tagWhere(t, { [V3]: 1, [V2]: 2 }, [{ id: V2, name: 'Haushalt', canWrite: true }, { id: V3, name: 'Eltern', canWrite: false }]), 'Haushalt 2 · Eltern 1 vault.tags.readOnlySuffix');
+  });
+
+  it('filter: one tag or „Ohne Tag“, AND with vault and search; no favourites section while a tag is chosen', () => {
+    const list = [s('NAS', V1, ['Netzwerk'], { fav: true }), s('Router', V1, ['netzwerk', 'Haus']), s('Bank', V2, ['Bank']), s('Forum', V1, [])];
+    const ids = (x) => x.map((e) => e.id);
+    assert.deepEqual(ids(VS.filterEntries(list, { tag: 'NETZWERK' })), ['NAS', 'Router']);
+    assert.deepEqual(ids(VS.filterEntries(list, { vaultId: V1, tag: 'Netzwerk', query: 'rou' })), ['Router']);
+    assert.deepEqual(ids(VS.filterEntries(list, { untagged: true })), ['Forum']);
+    assert.deepEqual(ids(VS.filterEntries(list, { vaultId: V2, tag: 'Netzwerk' })), []);
+    assert.deepEqual(VS.sections(list, {}).map((x) => x.key), ['favorites', 'all']);
+    assert.deepEqual(VS.sections(list, { tag: 'Netzwerk' }).map((x) => x.key), ['all']);
+    assert.deepEqual(VS.sections(list, { untagged: true }).map((x) => x.key), ['all']);
+    assert.deepEqual(VS.sections(list, { tag: ' # ' }).map((x) => x.key), ['favorites', 'all'], 'nothing left after cleaning: no filter');
+    assert.equal(VS.tagFilterOn({ tag: null, untagged: false }), false);
+    // the search finds tags already
+    assert.deepEqual(ids(VS.filterEntries(list, { query: 'haus' })), ['Router']);
+  });
+
+  it('tagBar: counts of what the other filters leave, 0 hidden but the chosen one, top 8 + „Alle Tags …“, „Ohne Tag“', () => {
+    const list = [s('1', V1, ['A', 'B']), s('2', V1, ['A']), s('3', V2, ['C']), s('4', V2, [])];
+    assert.equal(VS.tagBar([s('x', V1, [])], [s('x', V1, [])], {}), null, 'no tags: no bar');
+    const all = VS.tagBar(list, list, { tag: null, untagged: false });
+    assert.deepEqual(all.chips.map((c) => [c.tag, c.count, c.on]), [['A', 2, false], ['B', 1, false], ['C', 1, false]]);
+    assert.equal(all.none, 1);
+    assert.equal(all.more, false);
+    // vault V1 chosen, tag C kept with 0
+    const v1 = VS.tagBar(list, list.filter((e) => e.vaultId === V1), { tag: 'c' });
+    assert.deepEqual(v1.chips.map((c) => [c.tag, c.count, c.on]), [['A', 2, false], ['B', 1, false], ['C', 0, true]]);
+    assert.equal(v1.none, null, 'no untagged entry here and „Ohne Tag“ not chosen');
+    assert.equal(VS.tagBar(list, [], { untagged: true }).none, 0);
+    const many = Array.from({ length: 10 }, (_, i) => s(`m${i}`, V1, [`T${i}`, ...(i < 3 ? ['Oft'] : [])]));
+    const bar = VS.tagBar(many, many, { tag: 'T9' });
+    assert.equal(bar.more, true);
+    assert.equal(bar.all.length, 11);
+    assert.equal(bar.chips.length, 9, '8 most used + the chosen one');
+    assert.ok(bar.chips.some((c) => c.tag === 'T9' && c.on));
+    assert.deepEqual(VS.rowTags(['A', 'B', 'C', 'D'], { tag: 'b' }), { shown: [{ tag: 'A', hit: false }, { tag: 'B', hit: true }], more: 2, title: 'A, B, C, D' });
+  });
+
+  it('retagInfo / retagDone / tagEmptyText / importTagKey: the dialog, the toast, the empty list, the import switch', () => {
+    const vaults = [
+      { id: V1, name: 'Persönlich', personal: true, canWrite: true, members: [{ userId: 3 }] },
+      { id: V2, name: 'Haushalt', personal: false, canWrite: true, members: [{ userId: 3 }, { userId: 2 }, { userId: 4 }] },
+      { id: V3, name: 'Eltern', personal: false, canWrite: false, members: [{ userId: 3 }, { userId: 2 }] },
+    ];
+    const one = VS.retagInfo(t, { ok: true, count: 1, byVault: { [V2]: 1 }, kept: { [V3]: 1 }, locked: 0, merge: false }, { rename: true, tag: 'Streaming', target: 'Filme', vaults });
+    assert.equal(one.main, 'vault.tags.changeIn.one(vault=Haushalt,count=1) (vault.tags.sharedWith.other(count=2)).');
+    assert.deepEqual(one.more, ['vault.tags.keptRo.one(vault=Eltern,tag=Streaming,count=1)', 'vault.tags.historyNote']);
+    assert.equal(one.merge, 'vault.tags.mergeHint');
+    const two = VS.retagInfo(t, { count: 3, byVault: { [V1]: 2, [V2]: 1 }, kept: {}, locked: 1, merge: true }, { rename: false, tag: 'Bank', vaults });
+    assert.equal(two.main, 'vault.tags.dropN.other(count=3): vault.tags.vaultCount(vault=Persönlich,count=2) · vault.tags.vaultCount(vault=Haushalt,count=1) (vault.tags.sharedWith.other(count=2)).');
+    const order = VS.retagInfo(t, { count: 3, byVault: { [V2]: 1, [V1]: 2 } }, { rename: true, vaults });
+    assert.match(order.main, /Persönlich.*Haushalt/, 'in the order of the page');
+    assert.deepEqual(two.more, ['vault.tags.dropKeep', 'vault.tags.keptLocked.one(tag=Bank,count=1)', 'vault.tags.historyNote']);
+    assert.equal(two.merge, null);
+    assert.equal(VS.retagInfo(t, { count: 0, byVault: {}, kept: {} }, { vaults }).main, 'vault.tags.nothing');
+    assert.equal(VS.retagInfo(t, { count: 1, byVault: { [V1]: 1 }, merge: true }, { rename: true, target: 'Bank', vaults }).merge, 'vault.tags.mergeNow(tag=Bank)');
+    assert.deepEqual(VS.retagDone(t, { saved: 2, queued: 1, failed: 0 }, true), { text: 'vault.tags.renamed.other(count=3) vault.tags.queued.one(count=1)', error: false });
+    assert.deepEqual(VS.retagDone(t, { saved: 1, queued: 0, failed: 2 }, false), { text: 'vault.tags.removed.one(count=1) vault.tags.failed.other(count=2)', error: true });
+    assert.equal(VS.tagEmptyText(t, { tag: 'Bank' }, 'Haushalt'), 'vault.tags.emptyTagIn(tag=Bank,vault=Haushalt)');
+    assert.equal(VS.tagEmptyText(t, { untagged: true }, null), 'vault.tags.emptyNone');
+    assert.equal(VS.importTagKey(['groups']), 'vault.import.take.groups');
+    assert.equal(VS.importTagKey(['folders', 'collections']), 'vault.import.take.mixed');
+    assert.equal(VS.importTagKey([]), null);
+    assert.equal(VS.sharedWith(vaults[0]), 0);
   });
 });
