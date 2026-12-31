@@ -78,6 +78,7 @@
       "themeDark": "Dunkel",
       "themeDesc": "„System“ folgt der Windows-Einstellung.",
       "autostartDesc": "GateControl startet bei der Anmeldung im Infobereich.",
+      "autostartPortable": "Die portable App startet nicht mit Windows. Das geht mit der installierten App.",
       "minimizedDesc": "Kein Fenster beim Start, nur das Symbol im Infobereich.",
       "autoConnectDesc": "Beim Start sofort eine Verbindung herstellen.",
       "checkIntervalDesc": "Wie oft der Tunnel auf Erreichbarkeit geprüft wird (5–300 s).",

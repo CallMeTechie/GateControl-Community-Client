@@ -61,7 +61,7 @@ const { explorerShell } = require('@gatecontrol/client-core');
 // Window guard for every webContents (core utils/window-guard).
 const { installWindowGuard } = require('@gatecontrol/client-core');
 // Autostart: Task Scheduler task from a task XML (core utils/autostart-task).
-const { autostartTask } = require('@gatecontrol/client-core');
+const { autostartTask, windowsPaths } = require('@gatecontrol/client-core');
 const { createAutostart } = require('./autostart');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
@@ -588,7 +588,9 @@ function policyLocks() {
 // elevated programs from the Run key). Removes the old Run-key entry.
 // Not in the e2e test (no changes to the system).
 const LOGIN_ITEM = { path: process.execPath, args: ['--minimized'] };
+const autostartAvailable = () => !!e2e || !app.isPackaged || windowsPaths.isInstalled();
 const setAutostartTask = createAutostart({
+	installed: autostartAvailable,
 	autostartTask,
 	execFile: promisify(execFile),
 	getExePath: () => app.getPath('exe'),
@@ -1167,6 +1169,7 @@ app.whenReady().then(async () => {
 		edition: 'community',
 		// requireAdministrator: the Run key does not start elevated apps → Task Scheduler.
 		overrides: {
+			'autostart:state': () => ({ available: autostartAvailable() }),
 			'autostart:set': async (_, enabled) => {
 				enabled = enabled === true;
 				try {
