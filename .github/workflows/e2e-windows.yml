@@ -85,6 +85,10 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --win nsis --publish never
 
+      - name: Check Electron fuses
+        shell: bash
+        run: node scripts/check-fuses.js dist/win-unpacked
+
       - name: Install, launch, uninstall
         shell: pwsh
         run: ./test/e2e/installer-smoke.ps1 -Edition community

@@ -239,6 +239,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Die Schalter aus package.json (build.electronFuses) stehen wirklich in der Exe
+      - name: Check Electron fuses
+        if: steps.check_tag.outputs.exists == 'false'
+        shell: bash
+        run: node scripts/check-fuses.js dist/win-unpacked
+
       - name: Build portable
         if: steps.check_tag.outputs.exists == 'false'
         shell: bash
@@ -248,6 +254,7 @@ jobs:
           echo "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a  rcedit.exe" | sha256sum -c -
           ./rcedit.exe "dist/win-unpacked/GateControl Community Client.exe" --set-requested-execution-level requireAdministrator
           echo "Patched with requireAdministrator"
+          node scripts/check-fuses.js dist/win-unpacked
           cd dist && powershell Compress-Archive -Path "win-unpacked/*" -DestinationPath "GateControl-Community-Client-Portable.zip" -Force
           echo "Portable ZIP created"
         env:
