@@ -5,7 +5,7 @@
  * All business logic lives in the core package.
  */
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, Notification, screen, nativeTheme, shell, clipboard, safeStorage, powerMonitor, globalShortcut } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, Notification, screen, nativeTheme, shell: electronShell, clipboard, safeStorage, powerMonitor, globalShortcut } = require('electron');
 // Chats "Standort senden": navigator.geolocation from the Windows location
 // service (Electron has no key for Google's network location).
 if (process.platform === 'win32') app.commandLine.appendSwitch('enable-features', 'WinrtGeolocationImplementation');
@@ -56,6 +56,8 @@ const {
   MessengerService,
   ChatNotifier,
 } = require('@gatecontrol/client-core');
+// „Anzeigen“ (GateDrop, log export) through explorer.exe: the elevated app's own showItemInFolder can do nothing.
+const { explorerShell } = require('@gatecontrol/client-core');
 // Window guard for every webContents (core utils/window-guard).
 const { installWindowGuard } = require('@gatecontrol/client-core');
 // Autostart: Task Scheduler task from a task XML (core utils/autostart-task).
@@ -96,6 +98,10 @@ if (!gotLock) {
 	app.exit(0);
 	process.exit(0);
 }
+
+// Electron's shell with showItemInFolder() through explorer.exe (core utils/reveal.js), for every service and IPC
+// handler; e2e runs keep the test hooks' own.
+const shell = explorerShell(electronShell, { platform: e2e ? 'e2e' : process.platform, log: { warn: (...a) => log.warn(...a) } });
 
 // ── Fenster-Schutz ───────────────────────────────────────────
 // Every window (main window, Vault quick search, …): only the app's own
@@ -1139,6 +1145,7 @@ app.whenReady().then(async () => {
 
 	// IPC Handler registrieren (from core)
 	const ipcCtx = {
+		shell,
 		app,
 		dialog,
 		getMainWindow: () => mainWindow,

@@ -239,6 +239,13 @@ describe('gatedrop-state', () => {
 });
 
 describe('main/gatedrop.js', () => {
+  it('main.js hands on the shell whose „Anzeigen“ goes through explorer.exe, to GateDrop and to the IPC handlers', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+    assert.match(src, /const shell = explorerShell\(electronShell,/);
+    assert.match(src, /ipcCtx = \{\s*shell,/);
+    assert.equal((src.match(/\belectronShell\b/g) || []).length, 2);
+  });
+
   function fakeService(state = 'available') {
     const s = new EventEmitter();
     s.state = state;
