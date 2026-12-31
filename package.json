@@ -1,6 +1,6 @@
 {
   "name": "gatecontrol-client",
-  "version": "1.54.0",
+  "version": "1.54.2",
   "description": "GateControl WireGuard Client für Windows",
   "main": "src/main/main.js",
   "author": "GateControl",
@@ -35,6 +35,11 @@
     "directories": {
       "output": "dist",
       "buildResources": "build"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false
     },
     "win": {
       "target": [

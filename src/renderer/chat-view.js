@@ -1247,7 +1247,7 @@
 				v.durationMs ? el('span', { class: 'cv-video-dur' }, [icon('video', 12), CS.duration(v.durationMs)]) : null,
 			].filter(Boolean));
 			box.addEventListener('click', (e) => { e.stopPropagation(); playVideo(m); });
-			const name = (m.meta && m.meta.fileName) || t('chat.kind.video');
+			const name = CS.fileName(m) || t('chat.kind.video');
 			return el('div', { class: 'cv-video-wrap' }, [
 				box,
 				el('div', { class: 'cv-file-sub cv-video-sub' }, [
@@ -1280,7 +1280,7 @@
 		}
 
 		function fileCard(m, cx) {
-			const name = (m.meta && m.meta.fileName) || t('chat.kind.file');
+			const name = CS.fileName(m) || t('chat.kind.file');
 			const mime = m.media && m.media.mime;
 			return el('div', { class: 'cv-file' }, [
 				el('span', { class: 'cv-file-badge', text: CS.fileBadge(name, mime) }),
@@ -1619,13 +1619,13 @@
 		}
 
 		async function openMedia(m) {
-			const r = await api.openMedia(m.media.id, (m.meta && m.meta.fileName) || null).catch((e) => ({ ok: false, error: e && e.message }));
+			const r = await api.openMedia(m.media.id, CS.fileName(m)).catch((e) => ({ ok: false, error: e && e.message }));
 			if (r && r.ok) return;
 			if (r && r.code === 'unsafe') toast(t('chat.msg.unsafe'), 'warning');
 			else toast(CS.errorText(r, t), 'error');
 		}
 		async function saveMedia(m) {
-			const r = await api.saveMedia(m.media.id, (m.meta && m.meta.fileName) || null).catch((e) => ({ ok: false, error: e && e.message }));
+			const r = await api.saveMedia(m.media.id, CS.fileName(m)).catch((e) => ({ ok: false, error: e && e.message }));
 			if (r && r.ok) toast(t('chat.msg.saved', { path: r.path }), 'success');
 			else if (!(r && r.cancelled)) toast(CS.errorText(r, t), 'error');
 		}
@@ -2385,7 +2385,7 @@
 				if (kind === 'file') {
 					const list = el('div', { class: 'cv-media-files' });
 					for (const m of items) {
-						const name = (m.meta && m.meta.fileName) || t('chat.kind.file');
+						const name = CS.fileName(m) || t('chat.kind.file');
 						list.appendChild(el('button', { type: 'button', class: 'cv-media-file', title: name, on: { click: () => openMedia(m) } }, [
 							el('span', { class: 'cv-file-badge', text: CS.fileBadge(name, m.media.mime) }),
 							el('span', { class: 'cv-file-tx' }, [el('b', { text: name }), el('span', { class: 'cv-file-sub', text: `${CS.bytes(m.media.bytes, cx.locale)} · ${CS.when(m.createdAt, cx.locale)}` })]),

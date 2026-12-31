@@ -27,6 +27,14 @@
 	const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
+	// names of files from others: hidden and turning characters show as „�“ (visible-name.js)
+	const VN = (typeof self !== 'undefined' && self.GCVisibleName) || (typeof require === 'function' ? (() => { try { return require('./visible-name'); } catch { return null; } })() : null);
+
+	/** The file name of a message as the page shows it (and hands back: the core leaves the „�“ out), or null. */
+	function fileName(m) {
+		const n = m && m.meta && typeof m.meta.fileName === 'string' ? m.meta.fileName : '';
+		return (VN ? VN.visible(n) : n) || null;
+	}
 	const localeTag = (locale) => (locale === 'en' ? 'en-GB' : 'de-DE');
 
 	/** Person (member / peer / people entry) of a conversation by user id. */
@@ -201,7 +209,7 @@
 			case 'file': {
 				const v = videoInfo(m);
 				if (v) return t('chat.kind.video') + (v.durationMs ? ` · ${duration(v.durationMs)}` : '') + (m.text ? `: ${m.text}` : '');
-				return (m.meta && m.meta.fileName) || t('chat.kind.file');
+				return fileName(m) || t('chat.kind.file');
 			}
 			case 'location': return t('chat.kind.location') + (m.location && m.location.label ? `: ${m.location.label}` : '');
 			case 'system': return systemText(m, c, ctx);
@@ -1128,6 +1136,7 @@
 	}
 
 	return {
+		fileName,
 		SHOWN_KINDS,
 		isShownKind,
 		STORY_EMOJIS,

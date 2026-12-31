@@ -142,7 +142,11 @@ test.describe('signed auto-update', () => {
     await updateInstallButton(page).click();
     await expect(page.locator('#update-banner p.update-error')).toContainText(/nicht installiert werden|could not be installed/);
     await expect(updateInstallButton(page)).toBeEnabled();
-    expect(events().filter((e) => e.type === 'installer.spawn')).toHaveLength(1);
+    // Two starts of the same file: the first while the app holds the checked file open, then once more without holding it
+    // (core updater launchInstaller). After that the shell, once.
+    const spawns = events().filter((e) => e.type === 'installer.spawn');
+    expect(spawns).toHaveLength(2);
+    expect(spawns[1].sha256).toBe(spawns[0].sha256);
     expect(events().filter((e) => e.type === 'shell.openPath')).toHaveLength(1);
     await page.waitForTimeout(2500);
     expect(events().some((e) => e.type === 'app.before-quit')).toBe(false);
