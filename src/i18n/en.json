@@ -78,6 +78,7 @@
       "themeDark": "Dark",
       "themeDesc": "“System” follows the Windows setting.",
       "autostartDesc": "GateControl starts in the notification area when you sign in.",
+      "autostartPortable": "The portable app does not start with Windows. The installed app can.",
       "minimizedDesc": "No window on startup, only the notification area icon.",
       "autoConnectDesc": "Connect immediately on startup.",
       "checkIntervalDesc": "How often the tunnel is checked for reachability (5–300 s).",

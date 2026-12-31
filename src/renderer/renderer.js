@@ -542,7 +542,7 @@ config.getAll().then(cfg => {
 	if (!cfg) return;
 	el.serverUrl.value = cfg.server?.url || '';
 	el.apiKey.value = cfg.server?.apiKey || '';
-	el.optAutostart.checked = cfg.app?.startWithWindows ?? true;
+	el.optAutostart.checked = autostartAvailable && (cfg.app?.startWithWindows ?? true);
 	el.optMinimized.checked = cfg.app?.startMinimized ?? true;
 	applyTheme(cfg.app?.theme || 'dark');
 	el.optAutoconnect.checked = cfg.tunnel?.autoConnect ?? true;
@@ -1771,6 +1771,15 @@ function applySplitPolicy() {
 	$('#btn-save-split').disabled = routesLocked;
 }
 
+// The portable app has no autostart: the switch is off and says why.
+let autostartAvailable = true;
+autostart.state().then((r) => {
+	if (!r || r.available !== false) return;
+	autostartAvailable = false;
+	el.optAutostart.checked = false;
+	applyPolicyUi();
+}).catch(() => {});
+
 function applyPolicyUi() {
 	const l = policyState.locks || {};
 	const p = policyState.policy || {};
@@ -1778,7 +1787,7 @@ function applyPolicyUi() {
 	setPolicyLock(el.killswitchQuick, l.killSwitch, null);
 	el.killswitchQuick.closest('label')?.setAttribute('title', l.killSwitch ? t('policy.lockedHint') : '');
 	setPolicyLock(el.rdpAllowToggle, l.settings, rowOf(el.rdpAllowToggle));
-	setPolicyLock(el.optAutostart, l.autostart, rowOf(el.optAutostart), p.autostart === 'forbidden' ? 'policy.autostartForbidden' : 'policy.lockedHint');
+	setPolicyLock(el.optAutostart, l.autostart || !autostartAvailable, rowOf(el.optAutostart), !autostartAvailable ? 'ui.settings.autostartPortable' : p.autostart === 'forbidden' ? 'policy.autostartForbidden' : 'policy.lockedHint');
 	setPolicyLock(el.optAutoconnect, l.autoConnect, rowOf(el.optAutoconnect));
 	setPolicyLock(el.optMinimized, l.settings, rowOf(el.optMinimized));
 	setPolicyLock(el.optCheckInterval, l.settings, rowOf(el.optCheckInterval));
@@ -1812,7 +1821,7 @@ async function onPolicyState(st) {
 	try {
 		const cfg = await config.getAll();
 		if (cfg) {
-			el.optAutostart.checked = cfg.app?.startWithWindows ?? true;
+			el.optAutostart.checked = autostartAvailable && (cfg.app?.startWithWindows ?? true);
 			el.optAutoconnect.checked = cfg.tunnel?.autoConnect ?? true;
 			view.autoConnect = el.optAutoconnect.checked;
 			el.optSplitTunnel.checked = cfg.tunnel?.splitTunnel ?? false;

@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createAutostart, autostartExePath, AUTOSTART_TASK, AUTOSTART_ARGS } = require('../src/main/autostart');
+const { createAutostart, AUTOSTART_TASK, AUTOSTART_ARGS } = require('../src/main/autostart');
 const autostartTask = require('@gatecontrol/client-core/src/utils/autostart-task');
 
 const EXE = 'C:\\Program Files\\GateControl Community Client\\GateControl Community Client.exe';
@@ -27,19 +27,21 @@ function tag(xml, name) {
 	return m ? m[1] : null;
 }
 
-function setup({ env, execFile, removeLoginItem } = {}) {
+function setup({ env, execFile, removeLoginItem, installed } = {}) {
 	const programData = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-programdata-'));
 	const calls = [];
 	const log = logDouble();
 	let loginItemRemoved = 0;
 	const set = createAutostart({
 		autostartTask,
+		installed,
+		isInstalledExe: (f) => f.startsWith('C:\\Program Files'),
 		folder: () => programData,
 		env: { ProgramData: 'C:\\not-this-one', USERDOMAIN: 'PC01', USERNAME: 'maria', ...(env || {}) },
 		getExePath: () => EXE,
 		removeLoginItem: removeLoginItem || (() => { loginItemRemoved += 1; calls.push({ file: 'loginItem' }); }),
 		execFile: async (file, args, opts) => {
-			const i = args.indexOf('/XML');
+			const i = args[0] === '/Create' ? args.indexOf('/XML') : -1;
 			const xml = i >= 0 ? fs.readFileSync(args[i + 1]).subarray(2).toString('utf16le') : null;
 			calls.push({ file, args, opts, xml });
 			if (execFile) return execFile(file, args);
@@ -125,17 +127,16 @@ describe('autostart task (Community)', () => {
 		t.done();
 	});
 
-	it('portable build: the kept exe, not the temporary copy', async () => {
-		assert.equal(autostartExePath({ PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' }, () => EXE), 'D:\\Tools\\GateControl.exe');
-		assert.equal(autostartExePath({ PORTABLE_EXECUTABLE_FILE: ' ' }, () => EXE), EXE);
-		assert.equal(autostartExePath({}, () => EXE), EXE);
-		// the installed app is always itself
-		assert.equal(autostartExePath({ PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' }, () => EXE, ['c:\\program files']), EXE);
-		assert.equal(autostartExePath({ PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' }, () => 'C:\\Users\\a\\AppData\\Local\\Temp\\x\\GateControl.exe', ['C:\\Program Files']), 'D:\\Tools\\GateControl.exe');
-		const t = setup({ env: { PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' } });
+	it('portable app: no task is made, an old one of its own goes; no variable names another exe', async () => {
+		const t = setup({ installed: () => false, execFile: async () => ({ stdout: '<Command>D:\\Tools\\GateControl.exe</Command>' }) });
 		await t.set(true);
-		assert.equal(tag(t.calls[0].xml, 'Command'), 'D:\\Tools\\GateControl.exe');
+		assert.deepEqual(t.calls.filter((c) => c.file === 'schtasks').map((c) => c.args[0]), ['/Query', '/Delete']);
+		assert.equal(t.removed(), 1);
 		t.done();
+		const i = setup({ env: { PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' } });
+		await i.set(true);
+		assert.equal(tag(i.calls[0].xml, 'Command'), EXE);
+		i.done();
 	});
 
 	it('own task name, never the Pro task', () => {

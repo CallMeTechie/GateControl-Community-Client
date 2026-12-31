@@ -16,23 +16,11 @@
 
 'use strict';
 
-const { systemExe, programFolders } = require('@gatecontrol/client-core/src/utils/windows-paths');
+const { systemExe } = require('@gatecontrol/client-core/src/utils/windows-paths');
 
 const AUTOSTART_TASK = 'GateControlCommunityAutostart';
 // As the Run-key entry had it (the app starts in the tray per app.startMinimized).
 const AUTOSTART_ARGS = Object.freeze(['--minimized']);
-
-/**
- * The exe Windows should start: the portable build runs from a temporary
- * copy, PORTABLE_EXECUTABLE_FILE is the file the user keeps. The installed app
- * (below „Program Files“) is always itself, whatever that variable says.
- */
-function autostartExePath(env, getExePath, programs = programFolders()) {
-	const own = String(getExePath());
-	if (programs.some((p) => own.toLowerCase().startsWith(`${p}\\`.toLowerCase()))) return own;
-	const portable = env && env.PORTABLE_EXECUTABLE_FILE;
-	return typeof portable === 'string' && portable.trim() ? portable.trim() : getExePath();
-}
 
 /**
  * @param {object} o
@@ -40,6 +28,8 @@ function autostartExePath(env, getExePath, programs = programFolders()) {
  * @param {(file: string, args: string[], opts?: object) => Promise<any>} o.execFile
  * @param {() => string} o.getExePath - app.getPath('exe')
  * @param {() => void} o.removeLoginItem - removes the old Run-key entry
+ * @param {() => boolean} [o.installed] - false: the portable app, which has no autostart
+ * @param {(file: string) => boolean} [o.isInstalledExe] - tests
  * @param {() => string} [o.folder] - where the task XML goes for a moment (tests; else %ProgramData%, asked from Windows)
  * @param {NodeJS.ProcessEnv} [o.env]
  * @param {object} o.log
@@ -67,8 +57,14 @@ function createAutostart(o) {
 	}
 
 	return async function setAutostartTask(enabled) {
+		// the portable app: none, and one it made earlier goes
+		if (o.installed && !o.installed()) {
+			removeLoginItem();
+			if (await o.autostartTask.removePortableTask({ taskName: AUTOSTART_TASK, execFile: run, installed: o.isInstalledExe })) o.log.info('Autostart removed (portable app)');
+			return;
+		}
 		if (enabled) {
-			const exePath = autostartExePath(env, o.getExePath);
+			const exePath = o.getExePath();
 			const mode = await o.autostartTask.registerAutostartTask({
 				taskName: AUTOSTART_TASK,
 				command: exePath,
@@ -92,4 +88,4 @@ function createAutostart(o) {
 	};
 }
 
-module.exports = { createAutostart, autostartExePath, AUTOSTART_TASK, AUTOSTART_ARGS };
+module.exports = { createAutostart, AUTOSTART_TASK, AUTOSTART_ARGS };
