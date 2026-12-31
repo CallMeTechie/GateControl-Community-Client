@@ -45,7 +45,7 @@
 		return 'update.channelUnknown';
 	}
 
-	const INSTALL_ERRORS = ['not_ready', 'busy', 'verify_failed', 'launch_failed', 'exited'];
+	const INSTALL_ERRORS = ['not_ready', 'no_folder', 'busy', 'verify_failed', 'launch_failed', 'exited'];
 
 	/**
 	 * Text for the update card when "installieren" did not start the installer
