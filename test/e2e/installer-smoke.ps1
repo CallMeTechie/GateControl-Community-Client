@@ -75,6 +75,9 @@ Check (Test-Path $exe) "app exe installed at $exe"
 Check (Test-Path $uninstaller) "uninstaller present"
 Check (Test-Path (Join-Path $instDir 'resources\app.asar')) "resources\app.asar present"
 Check (Test-Path (Join-Path $instDir 'resources\update-signing.pub')) "resources\update-signing.pub present"
+# The fuses of package.json (build.electronFuses) are in the installed exe too.
+node (Join-Path $PSScriptRoot '..\..\scripts\check-fuses.js') $instDir
+Check ($LASTEXITCODE -eq 0) "Electron fuses of the installed exe"
 Check (Test-Path (Join-Path $instDir 'resources\resources\bin\wireguard.dll')) "WireGuard DLL shipped (resources\resources\bin\wireguard.dll)"
 Check (Test-Path $desktopLnk) "desktop shortcut $desktopLnk"
 Check (Test-Path $startMenuLnk) "start menu shortcut $startMenuLnk"

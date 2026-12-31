@@ -34,9 +34,9 @@ function setup({ env, execFile, removeLoginItem } = {}) {
 	let loginItemRemoved = 0;
 	const set = createAutostart({
 		autostartTask,
-		env: { ProgramData: programData, USERDOMAIN: 'PC01', USERNAME: 'maria', ...(env || {}) },
+		folder: () => programData,
+		env: { ProgramData: 'C:\\not-this-one', USERDOMAIN: 'PC01', USERNAME: 'maria', ...(env || {}) },
 		getExePath: () => EXE,
-		getTempPath: () => { throw new Error('temp must not be used'); },
 		removeLoginItem: removeLoginItem || (() => { loginItemRemoved += 1; calls.push({ file: 'loginItem' }); }),
 		execFile: async (file, args, opts) => {
 			const i = args.indexOf('/XML');
@@ -129,6 +129,9 @@ describe('autostart task (Community)', () => {
 		assert.equal(autostartExePath({ PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' }, () => EXE), 'D:\\Tools\\GateControl.exe');
 		assert.equal(autostartExePath({ PORTABLE_EXECUTABLE_FILE: ' ' }, () => EXE), EXE);
 		assert.equal(autostartExePath({}, () => EXE), EXE);
+		// the installed app is always itself
+		assert.equal(autostartExePath({ PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' }, () => EXE, ['c:\\program files']), EXE);
+		assert.equal(autostartExePath({ PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' }, () => 'C:\\Users\\a\\AppData\\Local\\Temp\\x\\GateControl.exe', ['C:\\Program Files']), 'D:\\Tools\\GateControl.exe');
 		const t = setup({ env: { PORTABLE_EXECUTABLE_FILE: 'D:\\Tools\\GateControl.exe' } });
 		await t.set(true);
 		assert.equal(tag(t.calls[0].xml, 'Command'), 'D:\\Tools\\GateControl.exe');

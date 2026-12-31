@@ -1396,8 +1396,11 @@ $('#btn-check-update').addEventListener('click', async () => {
 	result.textContent = t('ui.settings.checking');
 	try {
 		const info = await update.check();
-		update.policy().then((policy) => applyUpdatePolicy(policy)).catch(() => {});
-		if (info) {
+		const policy = await update.policy().catch(() => null);
+		if (policy) applyUpdatePolicy(policy);
+		if (!info && policy && policy.problem) {
+			result.textContent = t(`update.installError.${policy.problem}`);
+		} else if (info) {
 			result.textContent = t('update.available', { version: info.version });
 			showUpdateBanner(info);
 		} else {

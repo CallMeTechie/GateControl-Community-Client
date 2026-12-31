@@ -16,15 +16,20 @@
 
 'use strict';
 
+const { systemExe, programFolders } = require('@gatecontrol/client-core/src/utils/windows-paths');
+
 const AUTOSTART_TASK = 'GateControlCommunityAutostart';
 // As the Run-key entry had it (the app starts in the tray per app.startMinimized).
 const AUTOSTART_ARGS = Object.freeze(['--minimized']);
 
 /**
  * The exe Windows should start: the portable build runs from a temporary
- * copy, PORTABLE_EXECUTABLE_FILE is the file the user keeps.
+ * copy, PORTABLE_EXECUTABLE_FILE is the file the user keeps. The installed app
+ * (below „Program Files“) is always itself, whatever that variable says.
  */
-function autostartExePath(env, getExePath) {
+function autostartExePath(env, getExePath, programs = programFolders()) {
+	const own = String(getExePath());
+	if (programs.some((p) => own.toLowerCase().startsWith(`${p}\\`.toLowerCase()))) return own;
 	const portable = env && env.PORTABLE_EXECUTABLE_FILE;
 	return typeof portable === 'string' && portable.trim() ? portable.trim() : getExePath();
 }
@@ -34,8 +39,8 @@ function autostartExePath(env, getExePath) {
  * @param {object} o.autostartTask - core utils/autostart-task
  * @param {(file: string, args: string[], opts?: object) => Promise<any>} o.execFile
  * @param {() => string} o.getExePath - app.getPath('exe')
- * @param {() => string} o.getTempPath - app.getPath('temp') (only without %ProgramData%)
  * @param {() => void} o.removeLoginItem - removes the old Run-key entry
+ * @param {() => string} [o.folder] - where the task XML goes for a moment (tests; else %ProgramData%, asked from Windows)
  * @param {NodeJS.ProcessEnv} [o.env]
  * @param {object} o.log
  * @returns {(enabled: boolean) => Promise<void>}
@@ -54,7 +59,7 @@ function createAutostart(o) {
 
 	async function taskExists() {
 		try {
-			await run('schtasks', ['/Query', '/TN', AUTOSTART_TASK]);
+			await run(systemExe('schtasks'), ['/Query', '/TN', AUTOSTART_TASK]);
 			return true;
 		} catch {
 			return false;
@@ -70,10 +75,7 @@ function createAutostart(o) {
 				args: [...AUTOSTART_ARGS],
 				userId: o.autostartTask.currentUserId(env),
 				description: 'Starts GateControl Community Client when you sign in to Windows.',
-				// The task XML goes into a new folder there (owned by the
-				// administrators); in the user's temp folder a normal process could
-				// swap the file before the elevated schtasks reads it.
-				dir: env.ProgramData || o.getTempPath(),
+				folder: o.folder,
 				execFile: run,
 				log: o.log,
 			});
@@ -83,7 +85,7 @@ function createAutostart(o) {
 		} else {
 			removeLoginItem();
 			if (await taskExists()) {
-				await run('schtasks', o.autostartTask.schtasksDeleteArgs(AUTOSTART_TASK));
+				await run(systemExe('schtasks'), o.autostartTask.schtasksDeleteArgs(AUTOSTART_TASK));
 				o.log.info('Autostart disabled');
 			}
 		}
