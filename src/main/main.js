@@ -586,7 +586,6 @@ const setAutostartTask = createAutostart({
 	autostartTask,
 	execFile: promisify(execFile),
 	getExePath: () => app.getPath('exe'),
-	getTempPath: () => app.getPath('temp'),
 	// Electron deletes the Run-key value by name (the AppUserModelId), whatever it holds.
 	removeLoginItem: () => {
 		const was = app.getLoginItemSettings(LOGIN_ITEM).openAtLogin;
