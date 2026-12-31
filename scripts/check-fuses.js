@@ -4,7 +4,7 @@
 /**
  * Prüft die Schalter („Fuses“) in einer gebauten Electron-Exe gegen package.json → build.electronFuses.
  *
- *   node scripts/check-fuses.js dist/win-unpacked      Ordner der App (darin <productName>.exe) oder die Datei selbst
+ *   node scripts/check-fuses.js dist/win-unpacked      Ordner der App, darin <productName>.exe
  *
  * electron-builder setzt sie beim Packen. Fehlt der Eintrag in package.json, ändert Electron das Format oder ersetzt ein
  * späterer Schritt die Exe, fiele das sonst niemandem auf. Exit-Code 1: weicht ab oder nicht lesbar.
@@ -54,13 +54,12 @@ function check(buf, config) {
 if (require.main === module) {
   const { build } = require(path.join(__dirname, '..', 'package.json'));
   const args = process.argv.slice(2);
-  if (!args.length) { console.error('Aufruf: node scripts/check-fuses.js <Ordner der App | exe> …'); process.exit(1); }
+  if (!args.length) { console.error('Aufruf: node scripts/check-fuses.js <Ordner der App> …'); process.exit(1); }
   let ok = true;
   for (const a of args) {
     let bad;
     try {
-      const file = fs.statSync(a).isDirectory() ? path.join(a, `${build.productName}.exe`) : a;
-      bad = check(fs.readFileSync(file), build.electronFuses);
+      bad = check(fs.readFileSync(path.join(a, `${build.productName}.exe`)), build.electronFuses);
     } catch (e) { bad = [e.message]; }
     if (bad.length) ok = false;
     console.log(`${a}: ${bad.length ? bad.join('; ') : `Fuses wie verlangt (${JSON.stringify(build.electronFuses)})`}`);

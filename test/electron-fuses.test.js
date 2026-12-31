@@ -5,7 +5,9 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { readFuses, check, ALWAYS_OFF, SENTINEL } = require('../scripts/check-fuses');
 
@@ -32,6 +34,19 @@ describe('Electron fuses', () => {
     assert.equal(check(Buffer.concat([exe('01000101'), exe('11110001')]), OFF).length, 3);
     assert.throws(() => check(exe('01000101', 2), OFF), /unbekannt/);
     assert.throws(() => check(exe('01000101').subarray(0, 44), OFF), /abgeschnitten/);
+  });
+
+  it('der Aufruf nimmt den Ordner der App: 0 wie verlangt, 1 bei Abweichung oder ohne Exe', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-fuses-'));
+    const run = () => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'check-fuses.js'), dir], { encoding: 'utf8' }).status;
+    try {
+      assert.equal(run(), 1);
+      const wire = ['0', '1', '0', '0', '0', '1', '0', '1'];
+      fs.writeFileSync(path.join(dir, `${build.productName}.exe`), exe(wire.join('')));
+      assert.equal(run(), 0);
+      fs.writeFileSync(path.join(dir, `${build.productName}.exe`), exe('11110001'));
+      assert.equal(run(), 1);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
   it('jeder Bau prüft: Installer, Portable nach dem letzten Schreiben, installierte App', () => {
