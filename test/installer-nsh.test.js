@@ -306,12 +306,26 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
     }
   });
 
+  it('programs of Windows with their full path, never by a bare name', () => {
+    const calls = [...code.matchAll(/(?:nsExec::\w+|ExecWait|Exec)\s+(['"`])([^\n]*)/g)].map((m) => m[2]);
+    assert.ok(calls.length > 5);
+    for (const c of calls) assert.match(c, /^"(?:\$SYSDIR\\|\$INSTDIR\\|\$\{GC_DRIVE_SYNC_EXE\}|\$[01]")/, c.slice(0, 80));
+  });
+
+  it('removes the folder for updates, only on a real uninstall', () => {
+    const body = macroBody('customUnInstall');
+    const at = body.search(/RMDir "\$PROGRAMFILES64\\GateControl (?:Pro|Community) Update"/);
+    const start = body.indexOf('${IfNot} ${isUpdated}');
+    assert.ok(start >= 0 && at > start && at < body.lastIndexOf('${EndIf}'));
+    assert.ok(!/RMDir \/r/.test(body));
+  });
+
   it('removes the autostart task the app registers, only on a real uninstall', () => {
     // src/main/autostart.js registers it (task from a task XML, see there)
     const { AUTOSTART_TASK } = require(path.join(ROOT, 'src', 'main', 'autostart.js'));
     assert.equal(AUTOSTART_TASK, 'GateControlCommunityAutostart');
     const body = macroBody('customUnInstall');
-    const del = body.indexOf('schtasks /Delete /F /TN "' + AUTOSTART_TASK + '"');
+    const del = body.indexOf('schtasks.exe" /Delete /F /TN "' + AUTOSTART_TASK + '"');
     assert.ok(del > 0, 'customUnInstall loescht die Autostart-Aufgabe ' + AUTOSTART_TASK + ' nicht');
     // inside ${IfNot} ${isUpdated} ... ${EndIf}: an update keeps the task
     const start = body.indexOf('${IfNot} ${isUpdated}');
