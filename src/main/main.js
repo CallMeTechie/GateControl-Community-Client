@@ -1291,6 +1291,8 @@ app.whenReady().then(async () => {
 		showUpdateNotification(release);
 	}, {
 		onPolicyChange: (policy) => {
+			// there is an update, but it cannot be loaded: no silent end in the log
+			if (policy.problem) showNotification(t('update.installFailed'), t(`update.installError.${policy.problem}`), { collapseKey: 'update', force: true });
 			mainWindow?.webContents.send('update:policy', policy);
 			updateTray(tunnelState.connected ? 'connected' : 'disconnected');
 			if (policy.mandatory && pendingUpdate) {
