@@ -74,6 +74,7 @@
 .gd-row-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .gd-row-meta { font-size: 12.5px; color: var(--muted); }
 .gd-row-text { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; padding: 6px 10px; border-radius: 8px; background: var(--panel2); margin-top: 2px; }
+.gd-row-hint { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .gd-row-note { font-size: 12.5px; color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
 .gd-row-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex-shrink: 0; }
 .gd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }

@@ -27,7 +27,7 @@
 	const EXPIRES = ['1h', '1d', '7d', 'once'];
 	const MAX_ITEMS = 20;
 	const MAX_TEXT = 20000;
-	const ERRORS = ['unavailable', 'target_unavailable', 'network', 'timeout', 'too_large', 'quota_exceeded', 'no_target', 'missing', 'changed', 'forbidden', 'invalid'];
+	const ERRORS = ['unavailable', 'target_unavailable', 'network', 'timeout', 'too_large', 'quota_exceeded', 'no_target', 'missing', 'changed', 'forbidden', 'invalid', 'unsafe'];
 	// Who may send to this PC (GateDrop 1.2.0): only its owner, or everyone of the GateControl.
 	const ACCESS = ['self', 'everyone'];
 	// waiting (GateDrop 1.1.0): the own device was offline, the send waits until it is online again.
@@ -232,6 +232,7 @@
 	function receivedView(s, { t, locale, now }) {
 		const items = s.items || [];
 		const bytes = items.reduce((sum, it) => sum + (Number(it.bytes) || 0), 0);
+		const local = Array.isArray(s.local) ? s.local : [];
 		const meta = [];
 		const fromName = s.from && (s.from.name || s.from.deviceName);
 		if (fromName) meta.push(t('gatedrop.list.from', { name: s.from.name && s.from.deviceName ? `${s.from.name} (${s.from.deviceName})` : fromName }));
@@ -243,7 +244,10 @@
 			size: bytes ? formatBytes(bytes, locale) : '',
 			kind: items.length ? 'files' : s.link ? 'link' : 'text',
 			note: s.note || null,
-			canShow: Array.isArray(s.local) && s.local.length > 0,
+			canShow: local.length > 0,
+			// a type the app does not open (core inbox() `unsafe`): only „Anzeigen“, and why
+			canOpen: local.length === 1 && !local[0].unsafe,
+			unsafeNote: local.length === 1 && local[0].unsafe ? t('gatedrop.error.unsafe') : null,
 			canSave: !s.localOnly && items.some((it) => it.mediaId) && !(Array.isArray(s.local) && s.local.length),
 		};
 	}
