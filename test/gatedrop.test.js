@@ -176,6 +176,12 @@ describe('gatedrop-state', () => {
     assert.equal(r.meta, 'gatedrop.list.from(Anna) · gatedrop.list.today(11:00)');
     assert.equal(r.canSave, true);
     assert.equal(r.canShow, false);
+    // a type the app does not open (core inbox() `unsafe`): only „Anzeigen“, with a sentence why
+    const got = (...local) => { const v = GS.receivedView({ id: '8', items: local, local }, { t, locale: 'de', now: NOW }); return [v.canShow, v.canOpen, v.unsafeNote]; };
+    assert.deepEqual(got({ name: 'a.pdf', path: 'C:\\a.pdf' }), [true, true, null]);
+    assert.deepEqual(got({ name: 'a.exe', path: 'C:\\a.exe', unsafe: true }), [true, false, 'gatedrop.error.unsafe']);
+    assert.deepEqual(got({ name: 'a.exe', path: 'C:\\a.exe', unsafe: true }, { name: 'a.pdf', path: 'C:\\a.pdf' }), [true, false, null]);
+    assert.equal(GS.errorText({ ok: false, code: 'unsafe' }, t), 'gatedrop.error.unsafe');
     const s = GS.sentView({ id: '6', items: [{ name: 'a' }, { name: 'b' }], deliveries: [{ kind: 'device', target: 'tok', targetName: 'Pixel', status: 'delivered', via: 'direct' }, { kind: 'person', target: '8', status: 'failed' }] }, { t, locale: 'de', now: NOW });
     assert.equal(s.title, 'gatedrop.list.files(2)');
     assert.deepEqual(s.deliveries.map((d) => [d.label, d.tone]), [['Pixel', 'ok'], ['8', 'err']]);
