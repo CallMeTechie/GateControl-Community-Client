@@ -2275,6 +2275,24 @@ if (notifyAvailable()) {
 		renderNotifySettings();
 		if (currentPage === 'inbox') renderInbox();
 	});
+	// Windows refused the notification (switched off for the app, or the app runs as another Windows user): shown here
+	// instead. Looks like the short messages of the vault page.
+	let refusedTimer = null;
+	notifyApi.onFallback?.((n) => {
+		if (!n || !n.title) return;
+		let box = $('#notify-fallback');
+		if (!box) {
+			box = document.createElement('div');
+			box.id = 'notify-fallback';
+			box.className = 'vt-toast';
+			box.setAttribute('role', 'status');
+			$('.gc').appendChild(box);
+		}
+		box.textContent = n.body ? `${n.title} – ${n.body}` : n.title;
+		box.hidden = false;
+		clearTimeout(refusedTimer);
+		refusedTimer = setTimeout(() => { box.hidden = true; }, 8000);
+	});
 	notifyApi.onNavigate((evt) => {
 		const target = NS.navigateTarget(evt, shownPages());
 		if (target.page === 'inbox') {
