@@ -134,7 +134,7 @@ function install({ app, env }) {
   stubModule(coreFile('src/services/wireguard-native'), FakeWireGuardService);
   stubModule(coreFile('src/services/killswitch'), FakeKillSwitch);
   stubModule(coreFile('src/services/rdp-allow'), FakeRdpAllow);
-  stubModule(coreFile('src/services/dns-policy'), FakeDnsPolicy);
+  stubModule(coreFile('src/system/dns-policy'), FakeDnsPolicy);
 
   // ── Map tiles / addresses from the mock server, not OpenStreetMap ──
   const mapFile = coreFile('src/services/map-service');

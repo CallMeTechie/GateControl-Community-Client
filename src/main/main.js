@@ -22,7 +22,7 @@ const {
   RdpAllow,
   ConnectionMonitor,
   Updater,
-  DnsPolicy,
+  createSystem,
   ClientPolicyService,
   clientPolicy: clientPolicyUtil,
   applyPolicyToStore,
@@ -73,7 +73,7 @@ const { VaultService, windowsHello } = require('@gatecontrol/client-core');
 const { setupVaultQuick } = require('./vault-quick');
 // GateDrop (plugin gatecontrol-gatedrop): send / receive files, LAN listener,
 // "Senden an" in the Explorer (core services/gatedrop.js).
-const { GateDropService, GateDropFirewall, gatedropShell } = require('@gatecontrol/client-core');
+const { GateDropService, gatedropShell } = require('@gatecontrol/client-core');
 // DNS-Schutz (plugin gatecontrol-dns): the DNS filter of the VPN devices — the card on "Übersicht" and the
 // tray entries (core services/dns-protect.js, utils/dns-protect.js).
 const { DnsProtectService, dnsProtectUtil } = require('@gatecontrol/client-core');
@@ -127,7 +127,8 @@ let wgService = null;
 let killSwitch = null;
 let rdpAllow = null;
 let apiClient = null;
-let dnsPolicy = null;
+let system = null; // what needs administrator rights (core src/system)
+let dnsRulesUsed = false; // a tunnel since the start: only then there are DNS rules for device names to remove
 let clientPolicy = null;
 let connectionMonitor = null;
 let updater = null;
@@ -501,15 +502,9 @@ async function connectTunnel() {
 		// dnsmasq instead of the default resolver fan-out (which caches a
 		// public-side NXDOMAIN first). force: also replaces rules a killed
 		// process left behind.
-		try {
-			if (DnsPolicy && !dnsPolicy) dnsPolicy = new DnsPolicy(log);
-			if (dnsPolicy) {
-				syncPeerDnsRules({ force: true }).catch((e) =>
-					log.debug('NRPT install failed:', e && e.message));
-			}
-		} catch (err) {
-			log.debug('NRPT skipped:', err.message);
-		}
+		dnsRulesUsed = true;
+		syncPeerDnsRules({ force: true }).catch((e) =>
+			log.debug('NRPT install failed:', e && e.message));
 
 		checkPeerExpiry();
 
@@ -530,16 +525,10 @@ function rememberInternalDns() {
 }
 
 // Peer hostnames (<host>.<zone>) → the server's dnsmasq, with the zones and
-// resolver of this server (client-core DnsPolicy.rulesFor), not fixed values:
+// resolver of this server (client-core utils/dns-rules.js), not fixed values:
 // one rule per zone, own rules for zones no longer listed are removed.
 async function syncPeerDnsRules({ force = false } = {}) {
-	const rules = DnsPolicy.rulesFor({
-		internalDns: store.get('tunnel.internalDns'),
-		wgConfig: await wgService.readConfig(WG_CONFIG_FILE),
-	});
-	// The tunnel may have gone down while the config was read.
-	if (!tunnelState.connected) return;
-	await dnsPolicy.sync(rules, { force });
+	await system.names.update({ force });
 }
 
 async function disconnectTunnel() {
@@ -548,9 +537,7 @@ async function disconnectTunnel() {
 
 		connectionMonitor.stop();
 
-		if (dnsPolicy) {
-			try { await dnsPolicy.removeAll(); } catch (e) { log.debug('NRPT cleanup:', e.message); }
-		}
+		if (dnsRulesUsed) await system.names.clear();
 
 		await wgService.disconnect();
 
@@ -885,7 +872,7 @@ function checkConfigNow() {
 			// config (the admin can change them, the config hash stays the same).
 			if (apiClient.internalDns !== undefined) rememberInternalDns();
 			if (!newConfig) {
-				if (dnsPolicy && tunnelState.connected) await syncPeerDnsRules();
+				if (dnsRulesUsed && tunnelState.connected) await syncPeerDnsRules();
 				return;
 			}
 			// Validate before applying — fail-closed via shared validator.
@@ -922,6 +909,21 @@ function scheduleConfigPoll() {
 
 // ── App Lifecycle ────────────────────────────────────────────
 async function initServices() {
+	// What needs administrator rights, behind one interface (core src/system). The orders carry no names or addresses:
+	// where the DNS rules for device names come from is said here, once.
+	system = createSystem({
+		log,
+		edition: 'community',
+		exePath: process.execPath,
+		source: {
+			names: async () => {
+				const wgConfig = await wgService.readConfig(WG_CONFIG_FILE);
+				// The tunnel may have gone down while the config was read.
+				return tunnelState.connected ? { internalDns: store.get('tunnel.internalDns'), wgConfig } : null;
+			},
+		},
+	});
+
 	const fs = require('fs');
 	if (!fs.existsSync(WG_CONFIG_DIR)) {
 		fs.mkdirSync(WG_CONFIG_DIR, { recursive: true });
@@ -1020,8 +1022,7 @@ async function initServices() {
 		GateDropService, gatedropShell,
 		// Windows Firewall check / repair of the inbound rule (not in e2e runs:
 		// they must not touch the firewall of the test machine).
-		GateDropFirewall: e2e ? null : GateDropFirewall,
-		edition: 'community',
+		firewall: e2e ? null : system.gatedrop,
 		shell, clipboard, dialog, t,
 		protocol: 'gatecontrol-community',
 		toastImagePath: path.join(RESOURCES_PATH, 'icons', 'app-icon.png'),

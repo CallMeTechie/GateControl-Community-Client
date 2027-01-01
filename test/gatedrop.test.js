@@ -301,9 +301,7 @@ describe('main/gatedrop.js', () => {
     assert.equal(b.syncs.length, 0);
   });
 
-  it('Windows: the service gets the firewall check of this edition (not in e2e runs / elsewhere)', () => {
-    const made = [];
-    class FakeFirewall { constructor(o) { this.o = o; made.push(o); } ensure() {} }
+  it('Windows: the service gets the firewall check (not in e2e runs / elsewhere)', () => {
     class FakeService extends EventEmitter {
       constructor(o) { super(); this.o = o; }
       status() { return { state: 'unknown' }; }
@@ -313,18 +311,16 @@ describe('main/gatedrop.js', () => {
       app: { isPackaged: true, getPath: () => 'C:\\x' }, store: { get: (k, d) => d, set() {} }, log: { info() {}, warn() {}, debug() {}, error() {} },
       GateDropService: FakeService, gatedropShell: {}, showWindow() {}, getMainWindow: () => null, execPath: 'C:\\GC\\app.exe',
     };
-    const g = setupGateDrop({ ...base, GateDropFirewall: FakeFirewall, platform: 'win32' });
-    assert.ok(g.service.o.firewall instanceof FakeFirewall);
-    assert.equal(made[0].edition, 'community');
-    assert.equal(made[0].exePath, 'C:\\GC\\app.exe');
-    assert.equal(setupGateDrop({ ...base, GateDropFirewall: null, platform: 'win32' }).service.o.firewall, null);
-    assert.equal(setupGateDrop({ ...base, GateDropFirewall: FakeFirewall, platform: 'linux' }).service.o.firewall, null);
+    const firewall = { ensure: async () => ({ ok: true }) };
+    assert.equal(setupGateDrop({ ...base, firewall, platform: 'win32' }).service.o.firewall, firewall);
+    assert.equal(setupGateDrop({ ...base, firewall: null, platform: 'win32' }).service.o.firewall, null);
+    assert.equal(setupGateDrop({ ...base, firewall, platform: 'linux' }).service.o.firewall, null);
   });
 
-  it('main.js hands the firewall class to GateDrop except in e2e runs', () => {
+  it('main.js hands the firewall check of this edition and exe to GateDrop except in e2e runs', () => {
     const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
-    assert.match(main, /GateDropFirewall: e2e \? null : GateDropFirewall,/);
-    assert.match(main, /edition: 'community',/);
+    assert.match(main, /firewall: e2e \? null : system\.gatedrop,/);
+    assert.match(main, /createSystem\(\{\s*log,\s*edition: 'community',\s*exePath: process\.execPath,/);
   });
 
   it('argv, tray entry, compose shows the window, stop once', async () => {
