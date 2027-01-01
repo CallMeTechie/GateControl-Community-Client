@@ -35,11 +35,16 @@ Person 'cmd.exe' "/c whoami /groups > `"$info`"" | Wait-Process -Timeout 30
 Write-Host "the person: $((Get-Content $info | Select-String 'Mandatory Label|S-1-5-32-544') -join ' | ')"
 Write-Host "the runner: $((whoami /groups | Select-String 'Mandatory Label|S-1-5-32-544') -join ' | ')"
 
-# the desktop belongs to the person: what the installer starts at its end is started by it
+# the desktop belongs to the person: what the installer starts at its end is started by it. Windows would bring back its own one
+# (with the full rights of the runner) at once.
+Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' AutoRestartShell 0 -Type DWord
 Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 3
-Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
-Person 'explorer.exe' '' | Out-Null
+if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'the old desktop came back' }
+$desktop = Person 'explorer.exe' ''
 Start-Sleep 8
-Write-Host "desktop: $((Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) in session $($_.SessionId)" }) -join ', ')"
-
+Add-Type -Namespace Gc -Name Shell -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);'
+$shell = 0
+[void][Gc.Shell]::GetWindowThreadProcessId([Gc.Shell]::GetShellWindow(), [ref]$shell)
+Write-Host "started $($desktop.Id); the desktop is of $shell"
+if ($shell -ne $desktop.Id) { throw 'the desktop is not of the person' }
