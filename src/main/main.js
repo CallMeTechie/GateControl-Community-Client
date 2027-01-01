@@ -44,6 +44,7 @@ const {
   updateToast,
   createUpdateInstaller,
   installErrorText,
+  afterUpdate,
   createSupportBundleSender,
   collectSupportBundle,
   getMachineFingerprint,
@@ -131,6 +132,7 @@ let mainWindow = null;
 let tray = null;
 let wgService = null;
 let killSwitch = null;
+let beforeUpdate = null; // der Installer hat die App nach einem Update gestartet: { connected, hidden } von davor
 let rdpAllow = null;
 let apiClient = null;
 let system = null; // what needs administrator rights (core src/system)
@@ -364,7 +366,7 @@ function createWindow() {
 	mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
 	mainWindow.once('ready-to-show', () => {
-		if (!store.get('app.startMinimized', true)) {
+		if (beforeUpdate ? !beforeUpdate.hidden : !store.get('app.startMinimized', true)) {
 			mainWindow.show();
 		}
 	});
@@ -820,6 +822,10 @@ async function installUpdate() {
 			liftFirewall: async () => {
 				if (killSwitch?.enabled) await killSwitch.disable();
 			},
+			onStarted: ({ connected }) => afterUpdate.remember(store, {
+				connected,
+				hidden: !mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized(),
+			}),
 			quit: () => quitApp(),
 			// Not downloaded / verified yet: it is fetched first — say so.
 			onStatus: (state, info) => {
@@ -1136,6 +1142,7 @@ async function initServices() {
 app.whenReady().then(async () => {
 	app.setAppUserModelId('GateControl Client');
 	log.info('GateControl Client wird gestartet...');
+	beforeUpdate = afterUpdate.take(store, process.argv);
 
 	await initServices();
 
@@ -1293,8 +1300,11 @@ app.whenReady().then(async () => {
 		alwaysOnAttempt = connectTunnel().catch(() => {}).finally(() => { alwaysOnAttempt = null; });
 	}, 60 * 1000).unref?.();
 
-	// Auto-Connect
-	if (store.get('tunnel.autoConnect', true)) {
+	// Auto-Connect; nach einem Update wie davor
+	if (afterUpdate.connectsAtStart(beforeUpdate, {
+		autoConnect: store.get('tunnel.autoConnect', true),
+		forced: clientPolicy.getPolicy().autoConnect !== 'user',
+	})) {
 		const configExists = require('fs').existsSync(WG_CONFIG_FILE);
 		const hasServer = store.get('server.url', '') !== '';
 
