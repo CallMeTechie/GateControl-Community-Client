@@ -1232,7 +1232,7 @@ app.whenReady().then(async () => {
 	let blocked = false;
 	let windowFirst = false;
 	if (store.get('tunnel.killSwitch', false) && store.get('tunnel.autoConnect', true) && require('fs').existsSync(WG_CONFIG_FILE)) {
-		windowFirst = !startGuard.blocksNow();
+		windowFirst = !killSwitchRequired() && !startGuard.blocksNow(); // eine vorgeschriebene Sperre geht dafür nicht auf
 		// Gescheitert: beim Verbinden noch einmal, dann wird es gesagt
 		if (!windowFirst) blocked = await startGuard.step('Kill-Switch', () => killSwitch.enable()) !== 'failed';
 	}

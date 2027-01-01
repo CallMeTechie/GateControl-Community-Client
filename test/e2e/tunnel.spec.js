@@ -431,9 +431,13 @@ test.describe('connect and disconnect', () => {
     mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false }, 'e2e0000000000061');
     await one.page.evaluate(() => window.gatecontrol.policy.refresh());
     await one.app.close();
-    const broken = await launchApp({ again: one.dir, state: { startFails: true }, window: false });
-    expect(await broken.exited).toBe(1);
-    expect(one.events().at(-1)).toMatchObject({ type: 'dialog.error', blocking: true, content: expect.stringMatching(/vorgeschrieben|required/) });
+    for (let n = 0; n < 2; n++) { // the second time as well: it does not open to show the window first
+      const seen = one.events().length;
+      const broken = await launchApp({ again: one.dir, state: { startFails: true }, window: false });
+      expect(await broken.exited).toBe(1);
+      expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^killswitch/.test(t))).toEqual(['killswitch.enable']);
+      expect(one.events().at(-1)).toMatchObject({ type: 'dialog.error', blocking: true, content: expect.stringMatching(/vorgeschrieben|required/) });
+    }
   });
 
   test('the services do not even start: what a crash left blocked is lifted, and it is said', async ({ launchApp, mock }) => {
