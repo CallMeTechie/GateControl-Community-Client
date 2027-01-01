@@ -49,6 +49,13 @@ jobs:
       - name: Install dependencies
         shell: bash
         run: npm install --no-audit --no-fund
+      - name: The released app
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --dir dist-released -p update-manifest.json -p update-manifest.json.sig -p '*Setup*.exe'
+          mv dist-released/*Setup*.exe dist-released/setup.exe
       # The key is made here and is gone with this machine; the builds are not uploaded
       - name: Two test builds, A and B
         shell: bash
@@ -56,7 +63,8 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           node test/e2e/real-update.js keys
-          IFS=. read -r X Y Z <<< "$(node -p "require('./package.json').version")"
+          # counted from the released one: this tree can be behind it (another release meanwhile)
+          IFS=. read -r X Y Z <<< "$(node -p "require('./dist-released/update-manifest.json').version")"
           for n in a b; do
             Z=$((Z + 1))
             npm version "$X.$Y.$Z" --no-git-tag-version > /dev/null
@@ -70,6 +78,4 @@ jobs:
         run: ./test/e2e/like-a-pc.ps1
       - name: Released app → A → B
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: node test/e2e/real-update.js run

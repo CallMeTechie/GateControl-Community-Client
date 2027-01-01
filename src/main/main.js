@@ -132,7 +132,7 @@ let mainWindow = null;
 let tray = null;
 let wgService = null;
 let killSwitch = null;
-let beforeUpdate = null; // der Installer hat die App nach einem Update gestartet: { connected, hidden } von davor
+let beforeUpdate = null; // der Installer hat die App nach einem Update gestartet: was davor war (Core after-update)
 let rdpAllow = null;
 let apiClient = null;
 let system = null; // what needs administrator rights (core src/system)
@@ -286,7 +286,7 @@ function updateTray(state) {
 			label: state === 'connected' ? t('action.disconnect') : t('action.connect'),
 			// Always-on policy: no manual disconnect
 			enabled: !(state === 'connected' && policyLocks().disconnect),
-			click: () => state === 'connected' ? disconnectTunnel() : connectTunnel(),
+			click: () => state === 'connected' ? disconnectTunnel({ byPerson: true }) : connectTunnel(),
 		},
 		...(dnsItems.length ? [{ type: 'separator' }, ...dnsItems] : []),
 		{ type: 'separator' },
@@ -555,7 +555,8 @@ async function syncPeerDnsRules({ force = false } = {}) {
 	await system.names.update({ force });
 }
 
-const disconnectTunnel = () => flow.disconnect(takeTunnelDown).catch((err) => { connectFailed(err, { aborted: false }); });
+/** byPerson: im Fenster oder im Tray getrennt, nicht von der App selbst. */
+const disconnectTunnel = ({ byPerson = false } = {}) => flow.disconnect(takeTunnelDown, { byPerson }).catch((err) => { connectFailed(err, { aborted: false }); });
 /** Trennen und neu verbinden; trennt inzwischen jemand, bleibt es dabei. */
 const restartTunnel = () => flow.restart(takeTunnelDown, connecting).catch((err) => { connectFailed(err, { aborted: false }); return false; });
 
@@ -822,8 +823,10 @@ async function installUpdate() {
 			liftFirewall: async () => {
 				if (killSwitch?.enabled) await killSwitch.disable();
 			},
-			onStarted: ({ connected }) => afterUpdate.remember(store, {
-				connected,
+			isBlocking: () => killSwitch?.enabled === true,
+			isOffByPerson: () => flow.offByPerson,
+			onStarted: (was) => afterUpdate.remember(store, {
+				...was,
 				hidden: !mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized(),
 			}),
 			quit: () => quitApp(),
