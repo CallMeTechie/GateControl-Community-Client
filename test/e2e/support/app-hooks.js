@@ -181,11 +181,6 @@ function install({ app, env }) {
     };
   }
 
-  // state.startFails: after the kill switch, before the window
-  const ipcModule = require(coreFile('src/ipc/base-handlers'));
-  const realRegister = ipcModule.registerBaseHandlers;
-  ipcModule.registerBaseHandlers = (...args) => { if (state.startFails) throw new Error('E2E: the start fails'); return realRegister(...args); };
-
   // ── The real monitor, its instance exposed: a test says that the connection was lost or the device disabled ──
   const monitorFile = coreFile('src/services/connection-monitor');
   const RealMonitor = require(monitorFile);
@@ -259,6 +254,12 @@ function install({ app, env }) {
       };
     },
   });
+
+  // state.startFails: after the kill switch, before the window. Last of all: this file loads others, which must find the
+  // stand-ins above (the map would ask the real OpenStreetMap otherwise)
+  const ipcModule = require(coreFile('src/ipc/base-handlers'));
+  const realRegister = ipcModule.registerBaseHandlers;
+  ipcModule.registerBaseHandlers = (...args) => { if (state.startFails) throw new Error('E2E: the start fails'); return realRegister(...args); };
 
   // ── Electron side effects → recorder ──
   const { shell, Tray } = require('electron');
