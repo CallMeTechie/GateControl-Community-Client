@@ -1,7 +1,9 @@
 {
   "ui": {
     "tunnel": {
-      "offFailed": "Das VPN ließ sich nicht trennen. Versuch es noch einmal."
+      "offFailed": "Das VPN ließ sich nicht trennen. Versuch es noch einmal.",
+      "oldAddressAdmin": "Der VPN-Server antwortet nicht. Seine Adresse kann veraltet sein, und der vorgeschriebene Kill-Switch sperrt die Suche nach der neuen. Bitte den Administrator um Hilfe.",
+      "signInPage": "Im WLAN mit Anmeldeseite: abbrechen, dort anmelden, dann verbinden."
     },
     "killswitch": {
       "idle": "Kill-Switch an, sperrt gerade nicht",

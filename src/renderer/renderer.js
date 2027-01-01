@@ -35,6 +35,7 @@ const el = {
 	heroProgress: $('#hero-progress'),
 	heroTip:      $('#hero-tip'),
 	heroLogBtn:   $('#hero-log-btn'),
+	heroCancelBtn: $('#hero-cancel-btn'),
 	connectBtn:   $('#connect-btn'),
 	portalBtn:    $('#portal-btn'),
 	statEndpoint: $('#stat-endpoint'),
@@ -369,6 +370,8 @@ function updateUI() {
 	el.connectBtn.classList.toggle('connecting', ui === 'connecting');
 	el.heroProgress.hidden = ui !== 'connecting';
 	el.heroLogBtn.hidden = ui !== 'error';
+	// it did not work and the kill switch goes on blocking: cancelling lifts that, unless the policy prescribes it
+	el.heroCancelBtn.hidden = !(ui === 'error' && blocking && !policyState.locks.killSwitch);
 	el.heroTip.hidden = !(ui === 'off' && !view.autoConnect);
 	el.heroError.hidden = ui !== 'error' || !state.error;
 
@@ -503,6 +506,7 @@ async function toggleConnection() {
 }
 
 el.connectBtn.addEventListener('click', toggleConnection);
+el.heroCancelBtn.addEventListener('click', () => tunnel.disconnect());
 el.sideToggle.addEventListener('click', toggleConnection);
 $('#services-connect-btn').addEventListener('click', () => { if (uiState() !== 'connecting') toggleConnection(); });
 

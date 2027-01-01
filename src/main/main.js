@@ -288,6 +288,8 @@ function updateTray(state) {
 			enabled: !(state !== 'disconnected' && policyLocks().disconnect),
 			click: () => state === 'disconnected' ? connectTunnel() : disconnectTunnel({ byPerson: true }),
 		},
+		// Gescheitert, und der Kill-Switch sperrt weiter: Abbrechen hebt das auf, außer die Richtlinie schreibt ihn vor
+		...(state === 'disconnected' && killSwitch?.enabled && !policyLocks().killSwitch ? [{ label: t('action.cancel'), click: () => disconnectTunnel({ byPerson: true }) }] : []),
 		...(dnsItems.length ? [{ type: 'separator' }, ...dnsItems] : []),
 		{ type: 'separator' },
 		{
@@ -428,8 +430,7 @@ const flow = createConnectionFlow({
 	// Wartet niemand davor, bekommt ein langsamer Server mehr Zeit.
 	verify: async ({ auto }) => {
 		const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: 250 });
-		// Gesperrt ist auch die Frage nach dem Namen des Servers. Abbrechen hilft, solange die Richtlinie die Sperre nicht vorschreibt.
-		onlyOldAddress = !ok && killSwitch.enabled && clientPolicy.getPolicy().killSwitch !== 'required' && await wgService.onlyOldAddress();
+		onlyOldAddress = !ok && killSwitch.enabled && await wgService.onlyOldAddress(); // gesperrt ist auch die Frage nach seinem Namen
 		return ok;
 	},
 	reconnectDelay,
@@ -535,6 +536,12 @@ async function tunnelConnected(run) {
 	checkPeerExpiry();
 }
 
+/** Der VPN-Server antwortet nicht: warum vielleicht, und was hilft. Abbrechen hilft nur, wenn es die Sperre auch aufhebt. */
+function noAnswerText() {
+	if (clientPolicy?.getPolicy().killSwitch === 'required') return t(onlyOldAddress ? 'ui.tunnel.oldAddressAdmin' : 'notify.noHandshake');
+	return `${t(onlyOldAddress ? 'notify.oldAddress' : 'notify.noHandshake')} ${t('ui.tunnel.signInPage')}`;
+}
+
 function connectFailed(err, { aborted }) {
 	// Scheitert es, bevor der Tunnel angefasst wurde, steht der bisherige noch und wird weiter überwacht
 	tunnelState.connected = flow.up;
@@ -552,7 +559,7 @@ function connectFailed(err, { aborted }) {
 		return;
 	}
 	log.error('Tunnel-Verbindung fehlgeschlagen:', err);
-	const message = err.code === 'no_handshake' ? t(onlyOldAddress ? 'notify.oldAddress' : 'notify.noHandshake')
+	const message = err.code === 'no_handshake' ? noAnswerText()
 		: err.code === 'no_config' ? t('notify.noConfig')
 		: err.code === 'kill_switch' ? t(killSwitch.enabled ? 'ui.killswitch.onFailedBlocking' : 'ui.killswitch.onFailedOpen')
 			: err.message;
