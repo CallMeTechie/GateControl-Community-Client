@@ -1,7 +1,20 @@
 {
   "ui": {
+    "start": {
+      "failed": "GateControl konnte nicht starten",
+      "again": "Starte GateControl noch einmal. Kommt der Fehler wieder, hilft dir dein Administrator.",
+      "blockedLater": "Beim letzten Mal kam GateControl nicht bis zum Fenster. Deshalb sperrt der Kill-Switch diesmal erst jetzt.",
+      "internet": {
+        "free": "Das Internet ist nicht gesperrt.",
+        "required": "Das Internet bleibt gesperrt, weil der Kill-Switch vorgeschrieben ist.",
+        "unknown": "Das Internet ist vielleicht noch gesperrt. Der nächste Start hebt das auf."
+      }
+    },
     "tunnel": {
-      "offFailed": "Das VPN ließ sich nicht trennen. Versuch es noch einmal."
+      "offFailed": "Das VPN ließ sich nicht trennen. Versuch es noch einmal.",
+      "offBlocked": "Getrennt, Internet gesperrt",
+      "oldAddressAdmin": "Der VPN-Server antwortet nicht. Seine Adresse kann veraltet sein, und solange der Kill-Switch sperrt, lässt sich die neue nicht finden. Bitte den Administrator um Hilfe.",
+      "signInPage": "Im WLAN mit Anmeldeseite: abbrechen, dort anmelden, dann verbinden."
     },
     "killswitch": {
       "idle": "Kill-Switch an, sperrt gerade nicht",
@@ -33,6 +46,7 @@
       "subConnecting": "Das dauert normalerweise nur wenige Sekunden.",
       "subError": "Der letzte Verbindungsversuch ist fehlgeschlagen.",
       "subOffKs": "Kill-Switch aktiv: Internet ist blockiert, bis du verbindest.",
+      "subOffKsCancel": "Kill-Switch aktiv: Internet ist blockiert, bis du verbindest oder abbrichst.",
       "tipAutoConnect": "Tipp: Automatisch verbinden lässt sich in den Einstellungen aktivieren.",
       "connectedSince": "Verbunden seit"
     },

@@ -2,6 +2,8 @@
 
 // Connecting and disconnecting in the window (the tunnel is a fake, support/app-hooks.js).
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { setupWithApiKey } = require('./support/ui');
 
@@ -45,6 +47,8 @@ async function ready(launchApp, mock, { killSwitch = false } = {}) {
   return { ...env };
 }
 
+const SETTLED = 800; // the button means something else since a moment (renderer.js SETTLE_MS)
+
 test.describe('connect and disconnect', () => {
   test('disconnect while the configuration is fetched: the tunnel is not started', async ({ launchApp, mock }) => {
     const { app, page, events } = await ready(launchApp, mock);
@@ -58,6 +62,21 @@ test.describe('connect and disconnect', () => {
     expect(count(events, 'wg.connect')).toBe(before);
     expect((await status(page)).connected).toBe(false);
     expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error|abgebrochen/i);
+  });
+
+  test('disconnect while the other end has not answered yet: no error, also not later', async ({ launchApp, mock }) => {
+    const { app, page, events } = await ready(launchApp, mock, { killSwitch: true });
+    await set(app, { noHandshake: true });
+    await page.evaluate(() => { globalThis.seen = []; window.gatecontrol.tunnel.onState((s) => globalThis.seen.push(s.status)); });
+    const [tunnels, asked] = [count(events, 'wg.connect'), count(events, 'wg.stats')];
+    await start(page);
+    await expect.poll(() => count(events, 'wg.connect')).toBe(tunnels + 1);
+    await expect.poll(() => count(events, 'wg.stats')).toBeGreaterThan(asked + 1);
+    await stop(page);
+    await page.waitForTimeout(11000); // the check itself gives up after 10 s
+    expect(await page.evaluate(() => globalThis.seen)).not.toContain('error');
+    expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error|Handshake/i);
+    expect(await status(page)).toMatchObject({ connected: false, blocking: false });
   });
 
   test('disconnect while the kill switch is turned on: no tunnel, nothing blocks', async ({ launchApp, mock }) => {
@@ -204,6 +223,26 @@ test.describe('connect and disconnect', () => {
     }
   });
 
+  test('no answer from the other end says so in words', async ({ launchApp, mock }) => {
+    const { app, page } = await ready(launchApp, mock);
+    await set(app, { noHandshake: true });
+    await start(page);
+    await expect.poll(() => toasts(app), { timeout: 20000 }).toMatch(/Der VPN-Server antwortet nicht|The VPN server does not answer/i);
+  });
+
+  test('no answer, and only the old address of the server is known: what helps is said', async ({ launchApp, mock }) => {
+    const { app, page } = await ready(launchApp, mock, { killSwitch: true });
+    await set(app, { noHandshake: true, onlyOldAddress: true });
+    await start(page);
+    await expect.poll(() => toasts(app), { timeout: 20000 }).toMatch(/(nur seine bisherige Adresse|only knows its previous address).*(Anmeldeseite|sign-in page)/i);
+    await app.evaluate(() => { globalThis.__gcE2E.toasts.length = 0; });
+    mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false }, 'e2e0000000000031');
+    await page.evaluate(() => window.gatecontrol.policy.refresh());
+    await start(page);
+    await expect.poll(() => toasts(app), { timeout: 20000 }).toMatch(/Administrator um Hilfe|ask your administrator/i);
+    expect(await toasts(app)).not.toMatch(/abzubrechen|cancel/i);
+  });
+
   test('the kill switch is switched while connecting: the window goes on saying that it connects', async ({ launchApp, mock }) => {
     const { app, page, events } = await ready(launchApp, mock);
     await set(app, { wgWaits: true });
@@ -215,6 +254,296 @@ test.describe('connect and disconnect', () => {
     await expect.poll(() => page.evaluate(() => globalThis.seen.length)).toBeGreaterThan(0);
     expect(await page.evaluate(() => globalThis.seen)).toEqual(['connecting']);
     await stop(page);
+  });
+
+  for (const state of ['connecting', 'reconnecting']) {
+    for (const where of ['#connect-btn', '#side-conn-toggle', 'tray']) {
+      test(`cancel while ${state} (${where}): off at once, nothing blocks, no more attempts`, async ({ launchApp, mock }) => {
+        const { app, page, events, clickTrayItem } = state === 'connecting' ? await ready(launchApp, mock, { killSwitch: true }) : await up(launchApp, mock, { killSwitch: true });
+        await page.locator('.nav-btn[data-page="status"]').click();
+        await set(app, { noHandshake: true, tunnel: state === 'connecting' ? 'works' : null });
+        if (state === 'connecting') await page.locator('#connect-btn').click();
+        else await app.evaluate(() => { const m = globalThis.__gcE2E.monitor; m.stop(); m.onDisconnect(); });
+        await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
+        await expect.poll(async () => (await status(page)).blocking).toBe(true);
+        await expect(page.locator('#sb-ks')).not.toHaveText(/gerade nicht|not blocking/);
+        if (where === 'tray') expect(await clickTrayItem('^(Abbrechen|Cancel)$')).toBe(true);
+        else { await page.waitForTimeout(SETTLED); await page.locator(where).click(); }
+        await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
+        await expect.poll(async () => { const s = await status(page); return [s.connected, s.blocking]; }).toEqual([false, false]);
+        const attempts = count(events, 'wg.connect');
+        await page.waitForTimeout(3000);
+        expect(count(events, 'wg.connect')).toBe(attempts);
+        expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error/i);
+      });
+    }
+  }
+
+  for (const where of ['#connect-btn', '#side-conn-toggle']) {
+    test(`a double click connects or disconnects, and does not take it back (${where}); the keyboard cancels at once`, async ({ launchApp, mock }) => {
+      const { app, page, events } = await ready(launchApp, mock);
+      await page.locator('.nav-btn[data-page="status"]').click();
+      await set(app, { noHandshake: true });
+      const button = page.locator(where);
+      const cancelled = () => count(events, 'wg.disconnect');
+      const twice = [() => button.dblclick(), async () => { // slowly, and without Playwright waiting until the button stands still
+        const { x, y, width, height } = await button.boundingBox();
+        await page.mouse.click(x + width / 2, y + height / 2);
+        await page.waitForTimeout(300);
+        await page.mouse.click(x + 20, y + height / 2);
+      }];
+      for (const click of twice) {
+        await page.waitForTimeout(SETTLED);
+        const before = cancelled();
+        await click();
+        await page.waitForTimeout(1000);
+        expect(cancelled()).toBe(before);
+        await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
+        await button.click(); // now it is meant
+        await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
+      }
+      await page.waitForTimeout(SETTLED);
+      await button.click();
+      await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
+      await button.press('Enter');
+      await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
+
+      await set(app, { noHandshake: false });
+      for (const click of twice) {
+        await page.waitForTimeout(SETTLED);
+        await button.click();
+        await expect.poll(async () => (await status(page)).connected).toBe(true);
+        await page.waitForTimeout(SETTLED);
+        await click();
+        await page.waitForTimeout(1500);
+        expect((await status(page)).connected).toBe(false);
+        await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/);
+      }
+    });
+  }
+
+  for (const where of ['#hero-cancel-btn', 'tray']) {
+    test(`connecting by hand has failed and it goes on blocking: cancel lifts that (${where})`, async ({ launchApp, mock }) => {
+      const { app, page, clickTrayItem, trayLabels } = await ready(launchApp, mock, { killSwitch: true });
+      await page.locator('.nav-btn[data-page="status"]').click();
+      await expect(page.locator('#hero-cancel-btn')).toBeHidden();
+      await set(app, { tunnel: null });
+      await page.locator('#connect-btn').click();
+      await expect(page.locator('#hero-cancel-btn')).toBeVisible();
+      await expect(page.locator('#hero-sub')).toHaveText(/blockiert|blocked/);
+      expect((await status(page)).blocking).toBe(true);
+      if (where === 'tray') expect(await clickTrayItem('^(Abbrechen|Cancel)$')).toBe(true);
+      else await page.locator(where).click();
+      await expect.poll(async () => (await status(page)).blocking).toBe(false);
+      await expect(page.locator('#hero-cancel-btn')).toBeHidden();
+      expect((await trayLabels()).filter((l) => /^(Abbrechen|Cancel)$/.test(l))).toEqual([]);
+    });
+  }
+
+  test('cancel where the policy prescribes the kill switch: off, and it goes on blocking; always on: no cancel', async ({ launchApp, mock }) => {
+    const { app, page, clickTrayItem } = await ready(launchApp, mock);
+    await page.locator('.nav-btn[data-page="status"]').click();
+    const policy = (more) => mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false, ...more }, `e2e00000000000${Object.keys(more).length + 20}`);
+    policy({});
+    await page.evaluate(() => window.gatecontrol.policy.refresh());
+    await set(app, { noHandshake: true });
+    await page.locator('#connect-btn').click();
+    await expect.poll(async () => (await status(page)).blocking).toBe(true);
+    await page.waitForTimeout(SETTLED);
+    await page.locator('#connect-btn').click();
+    await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
+    await page.waitForTimeout(1000);
+    expect(await status(page)).toMatchObject({ connected: false, blocking: true });
+
+    policy({ autoConnect: 'always_on' });
+    await page.evaluate(() => window.gatecontrol.policy.refresh());
+    await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/, { timeout: 10000 });
+    await expect(page.locator('#connect-btn')).toBeDisabled();
+    await expect(page.locator('#side-conn-toggle')).toBeDisabled();
+    expect(await clickTrayItem('^(Verbinden|Connect)$')).toBe(false);
+  });
+
+  test('a restart that fails goes on quietly; the kill switch blocks', async ({ launchApp, mock }) => {
+    const { app, page } = await up(launchApp, mock, { killSwitch: true });
+    await app.evaluate(() => { globalThis.__gcE2E.toasts.length = 0; });
+    await set(app, { tunnel: null });
+    page.evaluate(() => window.gatecontrol.tunnel.reconnect()).catch(() => {});
+    await expect.poll(() => status(page)).toMatchObject({ connected: false, blocking: true });
+    await page.waitForTimeout(1500);
+    await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
+    expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error/i);
+    await set(app, { tunnel: 'works' });
+    await expect.poll(async () => (await status(page)).connected, { timeout: 15000 }).toBe(true);
+  });
+
+  test('„connect automatically“ turned off while it tries at the start: it stops, nothing blocks', async ({ launchApp, mock }) => {
+    const one = await ready(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const { page, events } = await launchApp({ again: one.dir, state: { tunnel: null } });
+    await expect.poll(async () => (await status(page)).blocking, { timeout: 15000 }).toBe(true);
+    await page.evaluate(() => window.gatecontrol.config.set('tunnel.autoConnect', false));
+    await expect.poll(async () => { const s = await status(page); return [s.connected, s.blocking]; }).toEqual([false, false]);
+    await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/);
+    const attempts = count(events, 'wg.connect');
+    await page.waitForTimeout(6500);
+    expect(count(events, 'wg.connect')).toBe(attempts);
+  });
+
+  test('at the start it blocks at once, before the server is asked; what is new there comes after connecting', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true }); // a configuration is on the PC
+    await one.app.close();
+    const config = mock.newConfig();
+    const seen = one.events().length;
+    const onThePc = () => fs.readFileSync(path.join(one.dir, 'userData', 'wireguard', 'gatecontrol0.conf'), 'utf8');
+    expect(onThePc()).not.toBe(config);
+    const { page, events } = await launchApp({ again: one.dir, state: { tunnel: 'works', serverBehindBlock: true } });
+    await expect.poll(onThePc, { timeout: 20000 }).toBe(config);
+    const since = events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|wg\.connect|api)/.test(t));
+    expect(since.slice(0, 4)).toEqual(['killswitch.enable', 'api.blocked', 'killswitch.enable', 'wg.connect']);
+    await expect.poll(() => status(page), { timeout: 15000 }).toMatchObject({ connected: true, blocking: true });
+  });
+
+  test('the start fails after the block: lifted, said, ended; the next one shows the window first and then blocks, the one after is as ever', async ({ launchApp, mock }) => {
+    test.setTimeout(120000);
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const run = async (o, n = one.events().length) => ({ ...await launchApp({ again: one.dir, ...o }), since: () => one.events().slice(n).map((e) => e.type).filter((t) => /^(killswitch|wg\.connect|dialog|app)/.test(t)) });
+
+    const broken = await run({ state: { tunnel: 'works', startFails: true }, window: false });
+    expect(await broken.exited).toBe(1);
+    expect(broken.since()).toEqual(['killswitch.enable', 'killswitch.recover', 'killswitch.disable', 'dialog.error']);
+    expect(one.events().at(-1)).toMatchObject({ blocking: false, content: expect.stringMatching(/Das Internet ist nicht gesperrt|The internet is not blocked/) });
+
+    const next = await run({ state: { tunnel: 'works' } });
+    await expect.poll(() => status(next.page), { timeout: 20000 }).toMatchObject({ connected: true, blocking: true });
+    expect(next.since()[0]).toBe('killswitch.recover');
+    expect(await toasts(next.app)).toMatch(/erst jetzt|only blocks now/);
+    await next.app.close();
+
+    const last = await run({ state: { tunnel: 'works' } });
+    await expect.poll(() => status(last.page), { timeout: 20000 }).toMatchObject({ connected: true, blocking: true });
+    expect(last.since()[0]).toBe('killswitch.enable');
+    expect(await toasts(last.app)).not.toMatch(/erst jetzt|only blocks now/);
+  });
+
+  test('the start fails and the policy prescribes the kill switch: it stays blocked, and that is said', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock);
+    mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false }, 'e2e0000000000061');
+    await one.page.evaluate(() => window.gatecontrol.policy.refresh());
+    await one.app.close();
+    for (let n = 0; n < 2; n++) { // the second time as well: it does not open to show the window first
+      const seen = one.events().length;
+      const broken = await launchApp({ again: one.dir, state: { startFails: true }, window: false });
+      expect(await broken.exited).toBe(1);
+      expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^killswitch/.test(t))).toEqual(['killswitch.enable']);
+      expect(one.events().at(-1)).toMatchObject({ type: 'dialog.error', blocking: true, content: expect.stringMatching(/vorgeschrieben|required/) });
+    }
+  });
+
+  test('the services do not even start: what a crash left blocked is lifted, and it is said', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const seen = one.events().length;
+    const broken = await launchApp({ again: one.dir, state: { servicesFail: true }, window: false });
+    expect(await broken.exited).toBe(1);
+    expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|dialog)/.test(t))).toEqual(['killswitch.recover', 'killswitch.disable', 'dialog.error']);
+  });
+
+  test('the firewall does not answer at the start: the window comes all the same', async ({ launchApp, mock }) => {
+    test.setTimeout(90000);
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const { page } = await launchApp({ again: one.dir, state: { tunnel: 'works', killSwitchSilent: true } });
+    await expect(page.locator('#connect-btn')).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/, { timeout: 10000 });
+  });
+
+  test('a key held down counts once', async ({ launchApp, mock }) => {
+    const { app, page, events } = await ready(launchApp, mock);
+    await page.locator('.nav-btn[data-page="status"]').click();
+    await set(app, { noHandshake: true });
+    for (const where of ['#connect-btn', '#side-conn-toggle']) {
+      const before = count(events, 'wg.disconnect');
+      await page.locator(where).focus();
+      for (let i = 0; i < 8; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(60); }
+      await page.keyboard.up('Enter');
+      await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
+      expect(count(events, 'wg.disconnect')).toBe(before);
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
+    }
+  });
+
+  test('the configuration on the PC is out of date and the server is behind the block: cancel and connect brings the new one', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    mock.newConfig();
+    const { page } = await launchApp({ again: one.dir, state: { tunnel: 'works', serverBehindBlock: true, answersTo: '10.8.0.7/32' } });
+    await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/, { timeout: 15000 });
+    await expect.poll(() => status(page)).toMatchObject({ connected: false, blocking: true, status: 'connecting' });
+    await page.waitForTimeout(SETTLED);
+    await page.locator('#connect-btn').click();
+    await expect.poll(() => status(page)).toMatchObject({ connected: false, blocking: false, status: 'disconnected' });
+    await page.waitForTimeout(SETTLED);
+    await page.locator('#connect-btn').click();
+    await expect.poll(() => status(page), { timeout: 15000 }).toMatchObject({ connected: true, blocking: true });
+  });
+
+  test('blocked without a VPN: cancel stays there whatever else changes, also with locked settings; never where the policy forbids it', async ({ launchApp, mock }) => {
+    const { app, page, trayLabels } = await ready(launchApp, mock, { killSwitch: true });
+    await page.locator('.nav-btn[data-page="status"]').click();
+    const cancel = page.locator('#hero-cancel-btn');
+    const inTray = async () => (await trayLabels()).some((l) => /^(Abbrechen|Cancel)$/.test(l));
+    const policy = async (more, n) => {
+      mock.setPolicy({ killSwitch: 'user', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false, ...more }, `e2e000000000004${n}`);
+      await page.evaluate(() => window.gatecontrol.policy.refresh());
+    };
+    await expect(page.locator('#hero-sub')).not.toHaveText(/blockiert|blocked/); // wanted, but it does not block yet
+    await set(app, { tunnel: null });
+    await page.locator('#connect-btn').click();
+    await expect(cancel).toBeVisible();
+    for (const [more, n] of [[{ lockServer: true }, 1], [{ lockSettings: true }, 2]]) {
+      await policy(more, n);
+      await expect(page.locator('#hero-sub')).toHaveText(/blockiert|blocked/);
+      await expect(cancel).toBeVisible();
+      expect(await inTray()).toBe(true);
+      expect((await trayLabels()).some((l) => /Internet gesperrt|internet blocked/.test(l))).toBe(true);
+    }
+    await policy({ killSwitch: 'required' }, 3);
+    await expect(cancel).toBeHidden();
+    expect(await inTray()).toBe(false);
+  });
+
+  test('„connect automatically“ turned off while it tries: a prescribed kill switch goes on blocking', async ({ launchApp, mock }) => {
+    const one = await ready(launchApp, mock);
+    mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false }, 'e2e0000000000051');
+    await one.page.evaluate(() => window.gatecontrol.policy.refresh());
+    await one.app.close();
+    const { page } = await launchApp({ again: one.dir, state: { tunnel: null } });
+    await expect.poll(() => status(page), { timeout: 15000 }).toMatchObject({ blocking: true, status: 'connecting' });
+    await page.evaluate(() => window.gatecontrol.config.set('tunnel.autoConnect', false));
+    await expect.poll(() => status(page)).toMatchObject({ connected: false, blocking: true, status: 'disconnected' });
+  });
+
+  test('at the start without a network: quiet, it goes on by itself, and the kill switch blocks all the time', async ({ launchApp, mock }) => {
+    test.setTimeout(120000);
+    const one = await ready(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const before = count(one.events, 'wg.connect');
+    const { app, page, events } = await launchApp({ again: one.dir, state: { tunnel: 'works', noHandshake: true } });
+    await expect.poll(() => count(events, 'wg.connect'), { timeout: 20000 }).toBe(before + 1);
+    const seen = new Set();
+    for (let i = 0; i < 90 && count(events, 'wg.connect') < before + 2; i++) { // through the first failure and the pause after it
+      const s = await status(page);
+      seen.add(`${s.connected} ${s.blocking}`);
+      await page.waitForTimeout(500);
+    }
+    expect([...seen]).toEqual(['false true']);
+    expect(count(events, 'wg.connect')).toBe(before + 2);
+    expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error|antwortet nicht|does not answer/i);
+    await expect(page.locator('body')).not.toContainText(/antwortet nicht|does not answer/i);
+    await set(app, { noHandshake: false });
+    await expect.poll(async () => (await status(page)).connected, { timeout: 15000 }).toBe(true);
   });
 
   test('quitting ends although the firewall does not answer', async ({ launchApp, mock }) => {

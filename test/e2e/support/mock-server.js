@@ -115,6 +115,7 @@ async function startMockServer() {
   const { cert, key } = await createCertificate();
   const requests = [];
   let update = null; // { version, fileName, manifest, signature, served }
+  let config = null; // another WireGuard configuration than WG_CONFIG
   let policy = null; // client policy (GET /api/v1/client/policy), null = old server (404)
   let policyVersion = 'e2e0000000000001'; // opaque 16-hex version (ETag)
   let push = null; // { topics, items: [notification + state], quiet?, state? }, null = old server (404)
@@ -190,7 +191,8 @@ async function startMockServer() {
         heldConfig.gate.then(() => json(503, { ok: false }));
         return undefined;
       }
-      if (route === 'config') return json(200, { ok: true, config: WG_CONFIG, hash: 'e2e' });
+      if (route === 'config') return json(200, { ok: true, config: config || WG_CONFIG, hash: config ? 'e2e-new' : 'e2e' });
+      if (route === 'config/check' && config) return json(200, url.searchParams.get('hash') === 'e2e-new' ? { ok: true, updated: false } : { ok: true, updated: true, config, hash: 'e2e-new' });
 
       if (route === 'push' || route.startsWith('push/')) {
         if (req.headers['x-api-token'] !== API_TOKEN) return json(401, { ok: false, error: 'unauthorized' });
@@ -333,6 +335,8 @@ async function startMockServer() {
     peerId: PEER_ID,
     requests,
     setUpdate(offer) { update = offer; },
+    /** The admin has changed the configuration: another address of this device. */
+    newConfig() { config = WG_CONFIG.replace('10.8.0.2/32', '10.8.0.7/32'); return config; },
     setPolicy(p, version = 'e2e0000000000001') { policy = p; policyVersion = version; },
     /** Enables push: { topics: [{ id, label }], items: [notification payloads] } (newest first). */
     setPush(p) {

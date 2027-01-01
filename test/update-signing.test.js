@@ -44,7 +44,7 @@ function findCore() {
     return path.dirname(require.resolve('@gatecontrol/client-core/package.json', { paths: [ROOT] }));
   } catch { /* not installed */ }
   for (const dir of [path.join(ROOT, '.core'), path.join(ROOT, '..', 'gatecontrol-client-core')]) {
-    if (fs.existsSync(path.join(dir, 'src', 'services', 'updater.js'))) return dir;
+    if (fs.existsSync(path.join(dir, 'src', 'system', 'updater.js'))) return dir;
   }
   return null;
 }
@@ -181,7 +181,7 @@ describe('scripts/sign-update.js', () => {
         return realResolve.call(this, request, ...rest);
       };
       try {
-        const Updater = require(path.join(coreDir, 'src', 'services', 'updater.js'));
+        const Updater = require(path.join(coreDir, 'src', 'system', 'updater.js'));
         if (typeof Updater.verifyUpdateManifest === 'function') {
           const res = Updater.verifyUpdateManifest({
             manifest, signature: sig, publicKey: f.keys.pub, product: PRODUCT,

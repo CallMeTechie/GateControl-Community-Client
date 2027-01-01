@@ -35,6 +35,7 @@ const el = {
 	heroProgress: $('#hero-progress'),
 	heroTip:      $('#hero-tip'),
 	heroLogBtn:   $('#hero-log-btn'),
+	heroCancelBtn: $('#hero-cancel-btn'),
 	connectBtn:   $('#connect-btn'),
 	portalBtn:    $('#portal-btn'),
 	statEndpoint: $('#stat-endpoint'),
@@ -362,6 +363,9 @@ function updateUI() {
 	// DNS-Schutz: the card notes that only a connected device is filtered
 	if (dnsConn !== connected) { dnsConn = connected; dnsView?.connection(); }
 
+	const turnsOff = ui === 'on' || ui === 'connecting';
+	if (turnsOff !== switchTurnsOff) { switchTurnsOff = turnsOff; switchSince = performance.now(); }
+
 	// Hero
 	el.hero.dataset.state = ui;
 	const btnText = el.connectBtn.querySelector('.connect-btn-text');
@@ -369,6 +373,10 @@ function updateUI() {
 	el.connectBtn.classList.toggle('connecting', ui === 'connecting');
 	el.heroProgress.hidden = ui !== 'connecting';
 	el.heroLogBtn.hidden = ui !== 'error';
+	// no VPN and the kill switch goes on blocking: cancelling lifts that, unless the policy prescribes the one or the other
+	const cancelLifts = policyState.policy?.killSwitch !== 'required' && !policyState.locks.disconnect;
+	el.heroCancelBtn.hidden = !((ui === 'error' || ui === 'off') && blocking && cancelLifts);
+	const blockedText = () => t(cancelLifts ? 'ui.hero.subOffKsCancel' : 'ui.hero.subOffKs');
 	el.heroTip.hidden = !(ui === 'off' && !view.autoConnect);
 	el.heroError.hidden = ui !== 'error' || !state.error;
 
@@ -379,9 +387,10 @@ function updateUI() {
 	} else if (ui === 'connecting') {
 		el.statusLabel.textContent = status === 'reconnecting' ? t('status.reconnecting') : t('status.connecting');
 		el.heroSub.textContent = t('ui.hero.subConnecting');
+		btnText.textContent = t('action.cancel');
 	} else if (ui === 'error') {
 		el.statusLabel.textContent = t('ui.hero.error');
-		el.heroSub.textContent = t('ui.hero.subError');
+		el.heroSub.textContent = blocking ? blockedText() : t('ui.hero.subError');
 		btnText.textContent = t('ui.hero.retry');
 		el.heroError.textContent = '';
 		if (state.error) {
@@ -392,7 +401,7 @@ function updateUI() {
 		}
 	} else {
 		el.statusLabel.textContent = t('ui.hero.off');
-		el.heroSub.textContent = ks ? t('ui.hero.subOffKs') : t('ui.hero.subOff');
+		el.heroSub.textContent = blocking ? blockedText() : t('ui.hero.subOff');
 		btnText.textContent = t('action.connect');
 	}
 
@@ -409,11 +418,11 @@ function updateUI() {
 	el.sideToggle.classList.toggle('busy', ui === 'connecting');
 	el.sideToggle.setAttribute('aria-pressed', ui === 'on' ? 'true' : 'false');
 	// Always-on policy: no manual disconnect
-	const disconnectLocked = !!policyState.locks.disconnect && ui === 'on';
-	el.sideToggle.disabled = ui === 'connecting' || disconnectLocked;
+	const disconnectLocked = !!policyState.locks.disconnect && (ui === 'on' || ui === 'connecting');
+	el.sideToggle.disabled = disconnectLocked;
 	el.connectBtn.disabled = disconnectLocked;
 	el.connectBtn.title = disconnectLocked ? t('policy.disconnectLocked') : '';
-	el.sideToggle.title = disconnectLocked ? t('policy.disconnectLocked') : '';
+	el.sideToggle.title = disconnectLocked ? t('policy.disconnectLocked') : ui === 'connecting' ? t('action.cancel') : '';
 	updateSideSub();
 
 	// Stats
@@ -490,10 +499,19 @@ function renderOverviewHeader() {
 }
 
 // ── Connect Button ───────────────────────────────────────
-async function toggleConnection() {
-	if (state.status === 'connecting') return;
+// What the button and the switch do changes under the pointer, between connecting and cancelling / disconnecting. The second
+// click of a double click, and one that comes right after the change, still meant what was there before.
+const SETTLE_MS = 700;
+let switchTurnsOff = null;
+let switchSince = 0;
+/** detail: 0 from the keyboard, 2 and more in a double click */
+for (const el2 of [el.connectBtn, el.sideToggle]) el2.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); }); // a key held down counts once
+const meant = (e) => e.detail === 0 || (e.detail === 1 && performance.now() - switchSince >= SETTLE_MS);
 
-	if (state.connected) {
+/** Verbinden, trennen; solange verbunden oder neu verbunden wird: abbrechen. */
+async function toggleConnection() {
+	const ui = uiState();
+	if (ui === 'on' || ui === 'connecting') {
 		if (policyState.locks.disconnect) return;
 		await tunnel.disconnect();
 	} else {
@@ -501,9 +519,10 @@ async function toggleConnection() {
 	}
 }
 
-el.connectBtn.addEventListener('click', toggleConnection);
-el.sideToggle.addEventListener('click', toggleConnection);
-$('#services-connect-btn').addEventListener('click', toggleConnection);
+el.connectBtn.addEventListener('click', (e) => { if (meant(e)) toggleConnection(); });
+el.heroCancelBtn.addEventListener('click', () => tunnel.disconnect());
+el.sideToggle.addEventListener('click', (e) => { if (meant(e)) toggleConnection(); });
+$('#services-connect-btn').addEventListener('click', () => { if (uiState() !== 'connecting') toggleConnection(); });
 
 // ── Portal Button ────────────────────────────────────────
 function togglePortalBtn() {

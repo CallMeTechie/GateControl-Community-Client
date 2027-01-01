@@ -27,7 +27,7 @@ function findCore() {
     return path.dirname(require.resolve('@gatecontrol/client-core/package.json', { paths: [ROOT] }));
   } catch { /* not installed */ }
   for (const dir of [path.join(ROOT, '.core'), path.join(ROOT, '..', 'gatecontrol-client-core')]) {
-    if (fs.existsSync(path.join(dir, 'src', 'services', 'updater.js'))) return dir;
+    if (fs.existsSync(path.join(dir, 'src', 'system', 'updater.js'))) return dir;
   }
   return null;
 }
@@ -43,7 +43,7 @@ if (coreDir) {
     return realResolve.call(this, request, ...rest);
   };
   try {
-    Updater = require(path.join(coreDir, 'src', 'services', 'updater.js'));
+    Updater = require(path.join(coreDir, 'src', 'system', 'updater.js'));
     axios = require(require.resolve('axios', { paths: [coreDir] }));
     selfsigned = require('selfsigned');
   } catch { Updater = null; } finally {
