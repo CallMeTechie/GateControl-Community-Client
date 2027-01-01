@@ -58,7 +58,7 @@ function macroBody(name) {
 }
 
 function coreKillswitchSource() {
-  const file = coreModule('src/services/killswitch.js');
+  const file = coreModule('src/system/killswitch.js');
   return file ? fs.readFileSync(file, 'utf8') : null;
 }
 
@@ -282,7 +282,8 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
     const src = coreKillswitchSource();
     if (!src) { t.skip('gatecontrol-client-core nicht gefunden'); return; }
     const names = new Set();
-    for (const m of src.matchAll(/`\$\{this\.rulePrefix\}(_[A-Za-z0-9_]+)`/g)) names.add(m[1]);
+    // _plan() im Core legt sie mit allow('<Name>', …) an
+    for (const m of src.matchAll(/\ballow\('([A-Za-z0-9_]+)',/g)) names.add('_Allow_' + m[1]);
     // LAN-Regeln werden in einer Schleife ueber feste Subnetze erzeugt
     const lan = src.match(/for \(const subnet of \[([^\]]+)\]\)/);
     assert.ok(lan, 'LAN-Subnetzliste im Core nicht gefunden');
@@ -291,7 +292,7 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
       names.add('_Allow_LAN_' + suffix);
       names.add('_Allow_LAN_In_' + suffix);
     }
-    assert.ok(names.size >= 10, 'zu wenige Regelnamen aus dem Core extrahiert');
+    assert.ok(names.size >= 18 && names.has('_Allow_WG_Endpoint') && names.has('_Allow_DHCP_In'), 'zu wenige Regelnamen aus dem Core extrahiert');
     // Namen im Makro GC_NETSH_DELETE_KS_RULES sind "${PREFIX}<Suffix>"
     const fallback = new Set([...macroBody('GC_NETSH_DELETE_KS_RULES').matchAll(/!insertmacro GC_NETSH_DELETE_KS_RULE \$\{PREFIX\}(\S+)/g)].map(m => m[1]));
     for (const n of names) assert.ok(fallback.has(n), 'Fallback-Loeschliste fehlt <Praefix>' + n);

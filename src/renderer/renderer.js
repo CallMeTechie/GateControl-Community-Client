@@ -354,7 +354,7 @@ const STATE_COLORS = { on: 'var(--acc)', off: 'var(--faint)', connecting: 'var(-
 const STATE_HALOS = { on: 'var(--acc-bg)', off: 'transparent', connecting: 'var(--warn-bg)', error: 'var(--err-bg)' };
 
 function updateUI() {
-	const { status, endpoint, handshake, rxBytes, txBytes, rxSpeed, txSpeed, killSwitch: ks } = state;
+	const { status, endpoint, handshake, rxBytes, txBytes, rxSpeed, txSpeed, killSwitch: ks, blocking } = state;
 	const ui = uiState();
 	const connected = ui === 'on';
 	const host = hostOf(view.serverUrl) || hostOf(endpoint) || '';
@@ -438,7 +438,7 @@ function updateUI() {
 	// Kill-Switch
 	el.killswitchToggle.checked = ks || false;
 	el.killswitchQuick.checked = ks || false;
-	el.ksChip.className = `chip chip-icon ${ks ? 'c-ok' : 'c-warn'}`;
+	el.ksChip.className = `chip chip-icon ${ks && blocking !== false ? 'c-ok' : 'c-warn'}`;
 
 	// RDP Allow
 	el.rdpAllowToggle.checked = state.rdpAllow || false;
@@ -447,7 +447,8 @@ function updateUI() {
 	el.sbDot.style.background = STATE_COLORS[ui];
 	el.sbLabel.textContent = label;
 	el.sbEndpoint.textContent = connected ? host : '';
-	el.sbKs.textContent = ks ? t('ui.statusbar.ksOn') : t('ui.statusbar.ksOff');
+	// what the person wants, and where it differs, whether it blocks now
+	el.sbKs.textContent = ks ? t(blocking === false ? 'ui.killswitch.idle' : 'ui.statusbar.ksOn') : t(blocking ? 'ui.killswitch.still' : 'ui.statusbar.ksOff');
 	el.sbRate.textContent = showRates
 		? `↓ ${formatSpeed(rxSpeed || 0) || '0 B/s'}  ↑ ${formatSpeed(txSpeed || 0) || '0 B/s'}`
 		: '';

@@ -63,6 +63,7 @@ const { installWindowGuard } = require('@gatecontrol/client-core');
 // Autostart: Task Scheduler task from a task XML (core utils/autostart-task).
 const { autostartTask, windowsPaths } = require('@gatecontrol/client-core');
 const { createAutostart } = require('./autostart');
+const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 // Schule (plugin gatecontrol-schule): WebUntis timetable (core services/school.js).
@@ -86,6 +87,9 @@ const { setupMessenger } = require('./messenger');
 
 const { i18n } = require('@gatecontrol/client-core');
 const { t, setLocale, getLocale, resolveLocale } = i18n;
+// the texts of this app, also for what the main process says
+i18n.registerTranslations('de', require('../i18n/de.json'));
+i18n.registerTranslations('en', require('../i18n/en.json'));
 
 // ── Logging ──────────────────────────────────────────────────
 const log = createLogger();
@@ -542,8 +546,8 @@ async function disconnectTunnel() {
 		await wgService.disconnect();
 
 		if (killSwitch.enabled || store.get('tunnel.killSwitch', false)) {
-			await killSwitch.disable();
-			log.info('Kill-Switch deaktiviert');
+			const ks = await liftKillSwitch({ killSwitch, log });
+			if (ks.notice) notifyKillSwitch(ks.notice);
 		}
 
 		tunnelState.connected = false;
@@ -625,16 +629,19 @@ async function applyClientPolicy({ startup = false } = {}) {
 	mainWindow?.webContents.send('policy:changed', clientPolicy.getState());
 }
 
+function notifyKillSwitch(key) {
+	showNotification(t('killswitch.label'), t(key), { force: true });
+}
+
+/** The person turns it on or off (window, tray): src/main/killswitch-setting.js. */
 async function toggleKillSwitch(enabled) {
-	store.set('tunnel.killSwitch', enabled);
-
-	if (enabled && tunnelState.connected) {
-		await killSwitch.enable(WG_CONFIG_FILE);
-	} else if (!enabled) {
-		await killSwitch.disable();
-	}
-
+	const ks = await switchKillSwitch({
+		enabled: enabled === true, killSwitch, store, log, keepWish: true,
+		enable: tunnelState.connected ? () => killSwitch.enable(WG_CONFIG_FILE) : null,
+	});
+	if (ks.notice) notifyKillSwitch(ks.notice);
 	broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
+	updateTray(trayState);
 }
 
 async function toggleRdpAllow(enabled) {
@@ -849,6 +856,7 @@ function broadcastState(status, error = null) {
 		txSpeed: tunnelState.txSpeed || 0,
 		connectedSince: tunnelState.connectedSince,
 		killSwitch: store.get('tunnel.killSwitch', false),
+		blocking: killSwitch?.enabled === true, // the kill switch blocks now
 		rdpAllow: store.get('tunnel.rdpAllow', false),
 	};
 

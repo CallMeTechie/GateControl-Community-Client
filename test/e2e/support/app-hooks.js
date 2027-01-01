@@ -108,7 +108,12 @@ function install({ app, env }) {
   class FakeKillSwitch {
     constructor() { this.enabled = false; }
     async enable() { record('killswitch.enable'); this.enabled = true; }
-    async disable() { record('killswitch.disable'); this.enabled = false; }
+    async disable() {
+      record('killswitch.disable');
+      // state.killSwitchStuck = 'blocking' | 'open': it cannot be turned off completely, and what is so then
+      if (state.killSwitchStuck) { this.enabled = state.killSwitchStuck === 'blocking'; throw new Error('E2E: stuck'); }
+      this.enabled = false;
+    }
     async recoverStaleState() { record('killswitch.recover'); return 'none'; }
     async isActive() { return this.enabled; }
   }
