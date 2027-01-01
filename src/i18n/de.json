@@ -1282,7 +1282,7 @@
         "one": "1 Eintrag liegt noch auf diesem PC",
         "other": "{{ count }} Einträge liegen noch auf diesem PC"
       },
-      "text": "Du kannst sie weiter lesen, aber nicht ändern.",
+      "text": "Die Kopie kannst du weiter lesen, aber nicht ändern.",
       "unsent": {
         "one": "1 Änderung hatte der Server noch nicht bekommen, auch sie ist noch da.",
         "other": "{{ count }} Änderungen hatte der Server noch nicht bekommen, auch sie sind noch da."
@@ -1336,7 +1336,7 @@
       "one": "1 Eintrag liegt noch auf diesem PC",
       "other": "{{ count }} Einträge liegen noch auf diesem PC"
     },
-    "text": "Du kannst sie weiter mit deinem bisherigen Master-Passwort öffnen und lesen.",
+    "text": "Die Kopie kannst du weiter mit deinem bisherigen Master-Passwort öffnen und lesen.",
     "restore": "Wieder einrichten",
     "restored": "Dein Vault-Konto ist wieder eingerichtet",
     "confirm": {

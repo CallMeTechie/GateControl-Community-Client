@@ -1282,7 +1282,7 @@
         "one": "1 entry is still on this PC",
         "other": "{{ count }} entries are still on this PC"
       },
-      "text": "You can still read them, but not change them.",
+      "text": "You can still read the copy, but not change it.",
       "unsent": {
         "one": "The server had not received 1 change yet, it is still there too.",
         "other": "The server had not received {{ count }} changes yet, they are still there too."
@@ -1336,7 +1336,7 @@
       "one": "1 entry is still on this PC",
       "other": "{{ count }} entries are still on this PC"
     },
-    "text": "You can still open and read them with your previous master password.",
+    "text": "You can still open and read the copy with your previous master password.",
     "restore": "Set up again",
     "restored": "Your Vault account is set up again",
     "confirm": {
