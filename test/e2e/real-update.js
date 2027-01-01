@@ -49,9 +49,11 @@ const ps = (script, env = {}) => execFileSync('pwsh', ['-NoProfile', '-NonIntera
 const list = (script, env) => { const t = ps(`ConvertTo-Json -Compress -Depth 3 @(${script})`, env); return t ? JSON.parse(t) : []; };
 const version = () => { if (!fs.existsSync(EXE)) return null; try { return ps('(Get-Item -LiteralPath $env:GC_FILE).VersionInfo.ProductVersion', { GC_FILE: EXE }).split('.').slice(0, 3).join('.'); } catch { return null; } };
 /** Processes of the installed app; main: not the ones Chromium starts itself. */
-const processes = () => list("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:GC_FILE } | Select-Object ProcessId, ParentProcessId, CommandLine", { GC_FILE: EXE })
-  .map((p) => ({ pid: p.ProcessId, main: !/ --type=/.test(p.CommandLine || ''), line: p.CommandLine }));
+const processes = () => list("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:GC_FILE } | Select-Object ProcessId, CommandLine, @{ n = 'Since'; e = { $_.CreationDate.ToString('o') } }", { GC_FILE: EXE })
+  .map((p) => ({ pid: p.ProcessId, since: p.Since, main: !/ --type=/.test(p.CommandLine || ''), line: p.CommandLine }));
 const mains = () => processes().filter((p) => p.main);
+/** Which process it is; Windows gives the number of one that has ended to the next one. */
+const idOf = (p) => `${p.pid} ${p.since}`;
 const installers = () => list("Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*Setup*' -or $_.Name -like 'Un_*' -or $_.Name -like 'old-uninstaller*' } | Select-Object ProcessId, Name");
 
 /** The window of the installer: what its first button says (and, with press, pressing it as the person does). → text | null */
@@ -108,12 +110,12 @@ async function arrived(want, before) {
   installerButton(true);
   await until('no installer is left', () => installers().length === 0, 60000);
   const running = await until('the app was started again by the installer', () => { const m = mains(); return m.length && m; }, 60000);
-  must(running.every((p) => !before.includes(p.pid)), 'it is a new process');
+  must(running.every((p) => !before.includes(idOf(p))), 'it is a new process');
   say(`     ${running.map((p) => p.line).join(' | ')}`);
   await sleep(20000);
   const later = mains();
   must(later.length === 1, `after 20 s exactly one runs (${later.length})`);
-  must(later[0].pid === running[0].pid, 'it is still the same one');
+  must(idOf(later[0]) === idOf(running[0]), 'it is still the same one');
 }
 
 function only(dir, re) {
@@ -155,7 +157,7 @@ async function run() {
   const mine = await settings(first.page);
   must(mine.app.theme === 'light' && mine.app.checkInterval === 47 && mine.tunnel.autoConnect === false, 'its settings are changed');
   await first.browser.close();
-  let pids = mains().map((p) => p.pid);
+  let pids = mains().map(idOf);
   must(pids.length === 1, `${old.version} runs`);
   // what core system/updater.js launchInstaller starts; the old app runs on meanwhile
   asPerson(installerOf('dist-a'), '--updated');
@@ -186,11 +188,11 @@ async function run() {
   must(fs.existsSync(loaded) && fs.statSync(loaded).size === offer.size, `it is loaded into ${folder}`);
   const rights = ps('(Get-Acl -LiteralPath $env:GC_FILE).Sddl', { GC_FILE: folder });
   must(/^O:(BA|SY)/.test(rights) && /D:P/.test(rights) && !/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(rights), `only administrators can change it: ${rights}`);
-  pids = mains().map((p) => p.pid);
+  pids = mains().map(idOf);
   must(pids.length === 1, `${A} runs`);
   await updateInstallButton(second.page).click();
   say('„Installieren“ was clicked');
-  await until(`${A} has ended by itself`, () => mains().every((p) => !pids.includes(p.pid)), 60000);
+  await until(`${A} has ended by itself`, () => mains().every((p) => !pids.includes(idOf(p))), 60000);
   await arrived(B, pids);
   await endApp();
   const third = await open();
