@@ -142,6 +142,10 @@ describe('a new key of a vault (vault-key-view.js)', () => {
     assert.deepEqual(calls, ['take', 'remove']);
     view.account({ gone: 'other', count: 1, restore: take, remove });
     assert.equal(btn('ok'), undefined);
+    await btn('save').fire('click');
+    assert.equal(btn('ok').disabled, true, 'a password first');
+    await btn('later').fire('click');
+    assert.ok(btn('save'), 'back where it was');
     await btn('remove').fire('click');
     await btn('ok').fire('click');
     assert.deepEqual(calls, ['take', 'remove']);

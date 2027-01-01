@@ -1241,7 +1241,8 @@
       "askTextFiles": "Ask in person or by phone, not through GateControl. Until you agree, everything so far stays readable. You cannot save anything new on this PC until then.",
       "sure": "I have asked and know who changed the key",
       "nobody": "It was nobody",
-      "ok": "Accept key"
+      "ok": "Accept key",
+      "changed": "The key has changed once more in the meantime. Close this window and check it again."
     },
     "members": {
       "title": "Change the key of “{{ name }}”",
@@ -1330,7 +1331,7 @@
       "title": "The server has another Vault account",
       "sub": "That happens when you set up Vault anew on another device.",
       "takeTitle": "Switch to the new account",
-      "takeText": "First write down what you still need. Then remove the copy on this PC and unlock with the new master password."
+      "takeText": "First save your entries encrypted. Then remove the copy on this PC, unlock with the new master password and read the file under “Import”."
     },
     "count": {
       "one": "1 entry is still on this PC",
@@ -1347,5 +1348,19 @@
       },
       "sure": "I no longer need these entries"
     }
+  },
+  "vaultExport": {
+    "title": "Save entries encrypted",
+    "text": "This creates a file with all entries from this PC. It only opens with your previous master password. You can read it in this app under Vault › Import.",
+    "password": "Previous master password",
+    "go": "Save file",
+    "button": "Save encrypted …",
+    "done": {
+      "one": "1 entry saved",
+      "other": "{{ count }} entries saved"
+    },
+    "importTitle": "This file is encrypted",
+    "importText": "Enter the master password it was saved with.",
+    "importGo": "Open"
   }
 }

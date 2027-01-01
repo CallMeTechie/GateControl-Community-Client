@@ -1241,7 +1241,8 @@
       "askTextFiles": "Frag persönlich oder am Telefon, nicht über GateControl. Bis du zustimmst, bleibt alles Bisherige lesbar. Neues kannst du auf diesem PC so lange nicht speichern.",
       "sure": "Ich habe nachgefragt und weiß, wer den Schlüssel gewechselt hat",
       "nobody": "Niemand war es",
-      "ok": "Schlüssel übernehmen"
+      "ok": "Schlüssel übernehmen",
+      "changed": "Der Schlüssel hat sich inzwischen noch einmal geändert. Schließe das Fenster und prüfe ihn neu."
     },
     "members": {
       "title": "Schlüssel von „{{ name }}“ wechseln",
@@ -1330,7 +1331,7 @@
       "title": "Auf dem Server gibt es ein anderes Vault-Konto",
       "sub": "Das kommt vor, wenn du Vault auf einem anderen Gerät neu eingerichtet hast.",
       "takeTitle": "Zum neuen Konto wechseln",
-      "takeText": "Schreib dir vorher ab, was du noch brauchst. Dann entferne die Kopie auf diesem PC und entsperre mit dem neuen Master-Passwort."
+      "takeText": "Sichere deine Einträge zuerst verschlüsselt. Dann entferne die Kopie auf diesem PC, entsperre mit dem neuen Master-Passwort und lies die Datei unter „Importieren“ ein."
     },
     "count": {
       "one": "1 Eintrag liegt noch auf diesem PC",
@@ -1347,5 +1348,19 @@
       },
       "sure": "Ich brauche diese Einträge nicht mehr"
     }
+  },
+  "vaultExport": {
+    "title": "Einträge verschlüsselt sichern",
+    "text": "Es entsteht eine Datei mit allen Einträgen von diesem PC. Sie öffnet sich nur mit deinem bisherigen Master-Passwort. Einlesen kannst du sie in dieser App unter Vault › Importieren.",
+    "password": "Bisheriges Master-Passwort",
+    "go": "Datei speichern",
+    "button": "Verschlüsselt sichern …",
+    "done": {
+      "one": "1 Eintrag gesichert",
+      "other": "{{ count }} Einträge gesichert"
+    },
+    "importTitle": "Diese Datei ist verschlüsselt",
+    "importText": "Gib das Master-Passwort ein, mit dem sie gesichert wurde.",
+    "importGo": "Öffnen"
   }
 }

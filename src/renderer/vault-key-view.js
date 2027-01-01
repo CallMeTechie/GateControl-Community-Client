@@ -121,14 +121,14 @@
 		}
 
 		/** Runs fn() with every button off; a failed answer is shown in `err` → the answer. */
-		async function send(d, err, paint, fn) {
+		async function send(d, err, paint, fn, text) {
 			err.textContent = '';
 			for (const b of Object.values(d.buttons)) b.disabled = true;
 			let r;
 			try { r = await fn(); } catch (e) { r = { ok: false, code: (e && e.code) || 'failed' }; }
 			for (const b of Object.values(d.buttons)) b.disabled = false;
 			paint();
-			if (!r || !r.ok) err.textContent = o.errorText(r || { ok: false, code: 'failed' });
+			if ((!r || !r.ok) && !(r && r.code === 'cancelled')) err.textContent = (text && text(r)) || o.errorText(r || { ok: false, code: 'failed' });
 			return r;
 		}
 
@@ -141,7 +141,7 @@
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const answer = async (deny) => {
 				if (!deny && !sure) return;
-				const r = await send(d, err, paint, () => confirm({ code: check.code, deny }));
+				const r = await send(d, err, paint, () => confirm({ code: check.code, deny }), (x) => (x && x.code === 'safety' ? t('vaultKey.question.changed') : ''));
 				if (r && r.ok) { d.close(); if (done) done(deny); }
 			};
 			const d = open({
@@ -314,8 +314,34 @@
 			]);
 		}
 
-		/** restore() → { ok } (gone 'none'), remove() → { ok } (only after its own question). */
-		function account({ gone, count, restore, remove, done }) {
+		/** The entries as an encrypted file: save(password) → { ok, count }; then() opens what was there before. */
+		function exportDialog({ save, done, then }) {
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const input = el('input', { class: 'inp', type: 'password', id: `vk-p${++nid}`, autocomplete: 'off' });
+			const go = async () => {
+				if (!input.value) return;
+				const r = await send(d, err, paint, () => save(input.value));
+				if (r && r.ok) { input.value = ''; d.close(); if (done) done(plural('vaultExport.done', r.count)); if (then) then(); }
+			};
+			input.addEventListener('input', () => paint());
+			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+			const d = open({
+				title: t('vaultExport.title'),
+				sub: t('vaultExport.text'),
+				body: [el('div', { class: 'field' }, [el('label', { for: input.id, text: t('vaultExport.password') }), input]), err],
+				actions: [
+					{ id: 'later', label: t('vaultLost.cancel'), cls: 'btn-ghost', run: () => { d.close(); if (then) then(); } },
+					{ id: 'ok', label: t('vaultExport.go'), cls: 'btn-pri', run: go },
+				],
+			});
+			const paint = () => { d.buttons.ok.disabled = !input.value; };
+			paint();
+			return d;
+		}
+
+		/** restore() → { ok } (gone 'none'), save(password) (the encrypted file), remove() → { ok } (only after its own question). */
+		function account(a) {
+			const { gone, count, restore, save, remove, done } = a;
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const d = open({
 				title: t(`vaultAccount.${gone}.title`),
@@ -328,6 +354,7 @@
 				actions: [
 					{ id: 'remove', label: t('vaultLost.remove'), cls: 'btn-danger vk-left', run: () => { d.close(); removeDialog({ title: t('vaultAccount.confirm.title'), sub: plural('vaultAccount.confirm.sub', count), sure: t('vaultAccount.confirm.sure'), remove, done }); } },
 					{ id: 'later', label: t('vaultLost.later'), cls: 'btn-ghost', run: () => d.close() },
+					...(gone === 'other' ? [{ id: 'save', label: t('vaultExport.button'), cls: 'btn-pri', run: () => { d.close(); exportDialog({ save, done: (x) => { if (done) done('saved', x); }, then: () => account(a) }); } }] : []),
 					...(gone === 'none' ? [{ id: 'ok', label: t('vaultAccount.restore'), cls: 'btn-pri', run: async () => {
 						const r = await send(d, err, () => {}, restore);
 						if (r && r.ok) { d.close(); if (done) done('restored'); }
