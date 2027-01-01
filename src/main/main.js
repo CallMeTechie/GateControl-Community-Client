@@ -34,6 +34,7 @@ const {
   // kill-switch startup recovery, tray icon, update key loader.
   reconnectDelay,
   waitForHandshake,
+  networkAddresses,
   shouldOpenPortal,
   recoverKillSwitch,
   createConnectionFlow,
@@ -434,11 +435,12 @@ const flow = createConnectionFlow({
 	},
 	// Erst wenn der Server geantwortet hat, steht das VPN: Der Adapter entsteht auch mit einer Konfiguration, die nicht mehr gilt.
 	// Wartet niemand davor, bekommt ein langsamer Server mehr Zeit.
-	verify: async ({ auto }) => {
-		const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: 250 });
+	verify: async ({ auto, calm }) => {
+		const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: calm ? 2000 : 250 });
 		onlyOldAddress = !ok && killSwitch.enabled && await wgService.onlyOldAddress(); // gesperrt ist auch die Frage nach seinem Namen
 		return ok;
 	},
+	addresses: () => networkAddresses(), // beim Wiederherstellen: Kommt ein Netz zurück, wird der Tunnel gleich neu aufgebaut
 	reconnectDelay,
 });
 
@@ -622,14 +624,24 @@ async function restartTunnel({ configIsNew = false } = {}) {
 	return autoConnect.restart(() => takeTunnelDown({ keepBlock }));
 }
 
-/** Die Konfiguration vom Server auf den PC, wenn er antwortet und sie gilt. */
+/** Die Konfiguration vom Server auf den PC, wenn er antwortet und sie gilt. → ist sie eine andere? */
 async function refreshConfig() {
 	try {
+		const { stops } = flow;
 		const config = await apiClient.fetchConfig({ timeout: 5000 });
-		if (!config || !validateWgConfig(config).ok) return;
-		await wgService.writeConfig(WG_CONFIG_FILE, config);
+		if (!config || !validateWgConfig(config).ok || flow.stops !== stops) return false;
 		rememberInternalDns();
-	} catch (err) { log.warn('Config-Abruf vor dem Neustart fehlgeschlagen:', err.message); }
+		if (config === await wgService.readConfig(WG_CONFIG_FILE)) return false;
+		await wgService.writeConfig(WG_CONFIG_FILE, config);
+		return true;
+	} catch (err) { log.warn('Config-Abruf fehlgeschlagen:', err.message); return false; }
+}
+
+/** Beim Wiederherstellen hat der VPN-Server nicht geantwortet: Ist das Gerät gesperrt, oder gilt eine neue Konfiguration? */
+async function askServer() {
+	const { stops } = flow;
+	const [isNew] = await Promise.all([refreshConfig(), connectionMonitor.askPeer()]);
+	if (isNew && flow.stops === stops) restartTunnel({ configIsNew: true }).catch((err) => log.warn('Neustart mit der neuen Konfiguration:', err.message));
 }
 
 async function takeTunnelDown({ keepBlock = false } = {}) {
@@ -736,6 +748,8 @@ async function toggleKillSwitch(enabled) {
 		enable: flow.up ? () => killSwitch.enable() : null,
 	});
 	if (ks.notice) notifyKillSwitch(ks.notice);
+	// Ohne „Mit Windows starten“ ist nach einem Herunterfahren mit Sperre niemand da, der sie aufhebt oder erklärt
+	else if (enabled === true && store.get('app.startWithWindows', true) !== true) showNotification(t('killswitch.label'), t('ui.killswitch.afterBoot'), { force: true });
 	broadcastState(tunnelStatus());
 	updateTray(trayState);
 }
@@ -761,6 +775,7 @@ async function handleDisconnect() {
 			updateTray('connecting');
 			broadcastState('reconnecting');
 		},
+		silent: askServer,
 		connected: () => {
 			tunnelState.connected = true;
 			tunnelState.connectedSince = new Date();
@@ -1388,6 +1403,7 @@ app.whenReady().then(async () => {
 	// Fenster
 	createWindow();
 	const windowLoaded = new Promise((resolve) => { mainWindow.webContents.once('did-finish-load', resolve); });
+	powerMonitor.on('resume', () => flow.wake());
 	windowLoaded.then(() => { startIsOver(); afterUpdate.forget(store); });
 
 	// Push stream (no-op while switched off or without a server).
@@ -1430,12 +1446,14 @@ app.whenReady().then(async () => {
 
 		if (configExists || hasServer) {
 			log.info('Auto-Connect aktiv, verbinde...');
+			const { stops } = flow;
 			if (windowFirst) {
 				showWindow();
 				await startGuard.step('Fenster', () => windowLoaded);
 				showNotification(t('killswitch.label'), t('ui.start.blockedLater'), { force: true });
 			}
-			autoConnect.run({ keep: !!beforeUpdate }).catch(() => {});
+			// inzwischen getrennt, ausgeschaltet oder beendet: nicht mehr
+			if (flow.stops === stops && !app.isQuitting && connectsAtStart()) autoConnect.run({ keep: !!beforeUpdate }).catch(() => {});
 		} else {
 			log.info('Keine Konfiguration vorhanden, überspringe Auto-Connect');
 			showWindow();

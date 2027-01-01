@@ -114,6 +114,7 @@ function buildUpdateOffer({ product, version, installer, privateKey, mode = 'val
 async function startMockServer() {
   const { cert, key } = await createCertificate();
   const requests = [];
+  let peerEnabled = true;
   let update = null; // { version, fileName, manifest, signature, served }
   let config = null; // another WireGuard configuration than WG_CONFIG
   let policy = null; // client policy (GET /api/v1/client/policy), null = old server (404)
@@ -301,7 +302,7 @@ async function startMockServer() {
         case 'policy':
           if (!policy) return json(404, { ok: false });
           return json(200, { ok: true, version: policyVersion, managed: true, policy, sources: {} });
-        case 'peer-info': return json(200, { ok: true, peer: { id: PEER_ID, name: 'e2e', enabled: true } });
+        case 'peer-info': return json(200, { ok: true, peer: { id: PEER_ID, name: 'e2e', enabled: peerEnabled } });
         case 'traffic': return json(200, { ok: true, traffic: {} });
         case 'dns-check': return json(200, { ok: true });
         case 'support-bundle': return json(201, { ok: true, bundle: { id: 1, created_at: '2026-10-02 10:00:00', size_bytes: raw.length } });
@@ -336,6 +337,7 @@ async function startMockServer() {
     requests,
     setUpdate(offer) { update = offer; },
     /** The admin has changed the configuration: another address of this device. */
+    setPeerEnabled(on) { peerEnabled = on; },
     newConfig() { config = WG_CONFIG.replace('10.8.0.2/32', '10.8.0.7/32'); return config; },
     setPolicy(p, version = 'e2e0000000000001') { policy = p; policyVersion = version; },
     /** Enables push: { topics: [{ id, label }], items: [notification payloads] } (newest first). */
