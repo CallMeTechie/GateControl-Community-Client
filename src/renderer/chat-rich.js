@@ -281,7 +281,8 @@
 
 		function resultToast(res) {
 			if (!res) return;
-			if (res.ok) toast(res.message || t(res.pending === true ? 'chat.action.pendingToast' : 'chat.action.doneToast'), 'success');
+			if (res.ok && res.pending === true) toast(res.message || t('chat.action.pendingToast'), 'info'); // under way, not done yet
+			else if (res.ok) toast(res.message || t('chat.action.doneToast'), 'success');
 			else toast(res.message || t('chat.action.failedToast'), 'error');
 		}
 
