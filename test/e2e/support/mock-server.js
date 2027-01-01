@@ -88,6 +88,12 @@ async function createCertificate() {
  * @param {crypto.KeyObject} o.privateKey
  * @param {'valid'|'tampered-manifest'|'wrong-key'|'bad-download'} [o.mode]
  */
+/** What the server gives the device: nothing of it is used, the tunnel is a fake. */
+const WG_CONFIG = [
+  '[Interface]', `PrivateKey = ${Buffer.alloc(32, 1).toString('base64')}`, 'Address = 10.8.0.2/32', 'DNS = 10.8.0.1', '',
+  '[Peer]', `PublicKey = ${Buffer.alloc(32, 2).toString('base64')}`, 'AllowedIPs = 0.0.0.0/0', 'Endpoint = 192.0.2.1:51820', 'PersistentKeepalive = 25', '',
+].join('\n');
+
 function buildUpdateOffer({ product, version, installer, privateKey, mode = 'valid' }) {
   const fileName = `GateControl.E2E.Setup.${version}.exe`;
   const sha256 = crypto.createHash('sha256').update(installer).digest('hex');
@@ -184,6 +190,7 @@ async function startMockServer() {
         heldConfig.gate.then(() => json(503, { ok: false }));
         return undefined;
       }
+      if (route === 'config') return json(200, { ok: true, config: WG_CONFIG, hash: 'e2e' });
 
       if (route === 'push' || route.startsWith('push/')) {
         if (req.headers['x-api-token'] !== API_TOKEN) return json(401, { ok: false, error: 'unauthorized' });

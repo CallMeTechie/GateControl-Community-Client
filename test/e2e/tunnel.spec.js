@@ -5,14 +5,16 @@
 const { test, expect } = require('./support/fixtures');
 const { setupWithApiKey } = require('./support/ui');
 
-test('disconnected while connecting: no error, no notification of one', async ({ launchApp }) => {
-  const { app, page } = await launchApp();
+test('disconnected while connecting: no error, no notification of one', async ({ launchApp, mock }) => {
+  const { app, page } = await ready(launchApp, mock);
+  await set(app, { tunnel: null });
   const states = () => page.evaluate(() => globalThis.seen.join(' '));
   const toasts = () => app.evaluate(() => JSON.stringify(globalThis.__gcE2E.toasts || []));
   await page.evaluate(() => { globalThis.seen = []; window.gatecontrol.tunnel.onState((s) => { if (s.status !== globalThis.seen.at(-1)) globalThis.seen.push(s.status); }); });
   await app.evaluate(() => { globalThis.__gcE2E.wgWaits = true; });
   await page.evaluate(() => { window.gatecontrol.tunnel.connect(); });
-  await expect.poll(() => app.evaluate(() => globalThis.__gcE2E.events.some((e) => e.type === 'wg.connect'))).toBe(true);
+  await expect.poll(states).toBe('connecting');
+  await expect.poll(() => app.evaluate(() => globalThis.__gcE2E.events.at(-1).type)).toBe('wg.connect');
   await page.evaluate(() => window.gatecontrol.tunnel.disconnect());
   await expect.poll(states).toBe('connecting disconnected');
   expect(await toasts()).not.toMatch(/aborted/);
@@ -166,6 +168,45 @@ test.describe('connect and disconnect', () => {
     await expect.poll(async () => (await status(page)).connected).toBe(true);
   });
 
+  test('another server that does not answer: nothing is built with the configuration of the one before', async ({ launchApp, mock }) => {
+    const { app, page, events } = await ready(launchApp, mock);
+    await start(page);
+    await expect.poll(async () => (await status(page)).connected).toBe(true);
+    await stop(page);
+    const before = count(events, 'wg.connect');
+    const r = await page.evaluate(() => window.gatecontrol.server.setup({ url: 'https://127.0.0.1:9', apiKey: 'gc_x' }));
+    expect(r.success).toBe(false);
+    await start(page);
+    await expect.poll(() => toasts(app)).toMatch(/noch kein VPN eingerichtet|no VPN is set up/i);
+    expect(count(events, 'wg.connect')).toBe(before);
+    expect((await status(page)).connected).toBe(false);
+  });
+
+  test('the kill switch cannot be turned on while connecting: a sentence, not what the firewall says', async ({ launchApp, mock }) => {
+    for (const [refused, says] of [['open', /Es wird nichts gesperrt|nothing is blocked/i], ['blocking', /sperrt aber schon|blocks already|already block/i]]) {
+      const { app, page } = await ready(launchApp, mock, { killSwitch: true });
+      await set(app, { killSwitchRefused: refused });
+      await start(page);
+      await expect.poll(() => toasts(app)).toMatch(says);
+      expect(await toasts(app)).not.toMatch(/E2E/);
+      expect(await status(page)).toMatchObject({ connected: false, blocking: refused === 'blocking' });
+      await app.close();
+    }
+  });
+
+  test('the kill switch is switched while connecting: the window goes on saying that it connects', async ({ launchApp, mock }) => {
+    const { app, page, events } = await ready(launchApp, mock);
+    await set(app, { wgWaits: true });
+    const before = count(events, 'wg.connect');
+    await start(page);
+    await expect.poll(() => count(events, 'wg.connect')).toBe(before + 1);
+    await page.evaluate(() => { globalThis.seen = []; window.gatecontrol.tunnel.onState((s) => globalThis.seen.push(s.status)); });
+    await page.evaluate(() => window.gatecontrol.killSwitch.toggle(true));
+    await expect.poll(() => page.evaluate(() => globalThis.seen.length)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => globalThis.seen)).toEqual(['connecting']);
+    await stop(page);
+  });
+
   test('quitting ends although the firewall does not answer', async ({ launchApp, mock }) => {
     test.setTimeout(90000);
     const { app, clickTrayItem, exited } = await up(launchApp, mock, { killSwitch: true });
@@ -183,6 +224,7 @@ test.describe('connect and disconnect', () => {
     const { app, clickTrayItem, exited, events } = await up(launchApp, mock, { killSwitch: true });
     await set(app, { wgSlowOff: 120000 });
     const before = count(events, 'killswitch.disable');
+    await app.evaluate(() => { globalThis.__gcE2E.wgWaits = true; globalThis.__gcE2E.monitor.stop(); globalThis.__gcE2E.monitor.onDisconnect(); }); // a connect is under way
     clickTrayItem('Beenden|Quit').catch(() => {});
     await exited;
     expect(count(events, 'killswitch.disable')).toBeGreaterThan(before);

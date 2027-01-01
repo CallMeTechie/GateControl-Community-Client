@@ -459,6 +459,8 @@ async function prepareConnect(run) {
 			log.info('Konfiguration vom Server aktualisiert');
 		}
 	}
+	// Erste Einrichtung oder ein anderer Server, der noch nicht antwortet: Es gibt nichts, womit verbunden werden könnte
+	if (!require('fs').existsSync(WG_CONFIG_FILE)) throw Object.assign(new Error('No WireGuard configuration'), { code: 'no_config' });
 }
 
 async function tunnelConnected(run) {
@@ -529,7 +531,9 @@ function connectFailed(err, { aborted }) {
 		return;
 	}
 	log.error('Tunnel-Verbindung fehlgeschlagen:', err);
-	const message = err.code === 'kill_switch' ? t('ui.killswitch.onFailedOpen') : err.message;
+	const message = err.code === 'no_config' ? t('notify.noConfig')
+		: err.code === 'kill_switch' ? t(killSwitch.enabled ? 'ui.killswitch.onFailedBlocking' : 'ui.killswitch.onFailedOpen')
+			: err.message;
 	broadcastState('error', message);
 	showNotification(t('notify.connectionError'), message, { collapseKey: 'tunnel' });
 }
@@ -641,8 +645,8 @@ async function applyClientPolicy({ startup = false } = {}) {
 			connectTunnel().catch(() => {});
 		}
 	}
-	broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
-	updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+	broadcastState(tunnelStatus());
+	updateTray(trayState);
 	mainWindow?.webContents.send('policy:changed', clientPolicy.getState());
 }
 
@@ -657,7 +661,7 @@ async function toggleKillSwitch(enabled) {
 		enable: flow.up ? () => killSwitch.enable(WG_CONFIG_FILE) : null,
 	});
 	if (ks.notice) notifyKillSwitch(ks.notice);
-	broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
+	broadcastState(tunnelStatus());
 	updateTray(trayState);
 }
 
@@ -670,7 +674,7 @@ async function toggleRdpAllow(enabled) {
 		await rdpAllow.disable();
 	}
 
-	broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
+	broadcastState(tunnelStatus());
 }
 
 // ── Reconnect Logic ──────────────────────────────────────────
@@ -845,6 +849,12 @@ function installUpdateFromToast() {
 }
 
 // ── IPC ──────────────────────────────────────────────────────
+/** Was das Fenster zeigt, wenn sich etwas anderes geändert hat: Ein laufendes Verbinden ist nicht „getrennt“. */
+function tunnelStatus() {
+	if (flow?.busy && !flow.up) return flow.reconnecting ? 'reconnecting' : 'connecting';
+	return tunnelState.connected ? 'connected' : 'disconnected';
+}
+
 function broadcastState(status, error = null) {
 	const state = {
 		status,
@@ -1239,7 +1249,7 @@ app.whenReady().then(async () => {
 	ipcMain.handle('locale:set', (_, locale) => {
 		setLocale(locale);
 		store.set('app.locale', getLocale());
-		updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+		updateTray(trayState);
 		mainWindow?.webContents.send('locale:changed', getLocale());
 	});
 	ipcMain.handle('locale:get', () => getLocale());
@@ -1310,14 +1320,14 @@ app.whenReady().then(async () => {
 	updater.start((release) => {
 		pendingUpdate = release;
 		log.info(`Update bereit: v${release.version}${release.mandatory ? ' (Pflicht-Update)' : ''}`);
-		updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+		updateTray(trayState);
 		showUpdateNotification(release);
 	}, {
 		onPolicyChange: (policy) => {
 			// there is an update, but it cannot be loaded: no silent end in the log
 			if (policy.problem) showNotification(t('update.installFailed'), t(`update.installError.${policy.problem}`), { collapseKey: 'update', force: true });
 			mainWindow?.webContents.send('update:policy', policy);
-			updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+			updateTray(trayState);
 			if (policy.mandatory && pendingUpdate) {
 				notifyMandatoryUpdate({ version: policy.version, minVersion: policy.minVersion });
 			}
