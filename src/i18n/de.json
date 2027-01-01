@@ -284,7 +284,10 @@
       "helloOff": "Windows Hello ist nicht eingeschaltet.",
       "helloOn": "„Angemeldet bleiben“ geht nicht zusammen mit Windows Hello.",
       "safety": "Die Sicherheitsnummer hat sich inzwischen geändert. Schließe das Fenster und vergleiche sie noch einmal.",
-      "keyCheck": "Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst."
+      "keyCheck": "Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst.",
+      "passwordChanged": "Dein Master-Passwort wurde auf einem anderen Gerät geändert. Gib das neue ein.",
+      "accountGone": "Auf dem Server fehlt dein Vault-Konto. Sieh dir zuerst den Hinweis oben an.",
+      "importPassword": "Diese Datei ist verschlüsselt. Gib das Passwort ein."
     },
     "notice": {
       "conflict": "Auf zwei Geräten gleichzeitig geändert – beide Fassungen bleiben erhalten (die Kopie ist als „Konflikt“ markiert).",
@@ -1347,7 +1350,8 @@
         "other": "{{ count }} Einträge verschwinden von diesem PC. Das lässt sich nicht rückgängig machen."
       },
       "sure": "Ich brauche diese Einträge nicht mehr"
-    }
+    },
+    "password": "Master-Passwort"
   },
   "vaultExport": {
     "title": "Einträge verschlüsselt sichern",

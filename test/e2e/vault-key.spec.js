@@ -130,6 +130,7 @@ test.describe('a new key of a vault', () => {
 
   test('Vault: a vault missing on the server stays here, then goes into a new one; the copy of another only after a box', async ({ launchApp, mock }) => {
     const { srv } = mock.setVault();
+    srv.ended = new Map(); // (plugin 1.8.2: the server says which vaults ended — not these)
     const { page } = await launchApp();
     await setupWithApiKey(page, mock);
     await page.evaluate(() => window.gatecontrol.locale.set('de'));
@@ -188,6 +189,8 @@ test.describe('a new key of a vault', () => {
     await page.evaluate((pw) => window.gatecontrol.vault.unlock(pw), MASTER);
     await expect(page.locator('#vault-list')).toContainText('Eigenes');
     await bar.locator('button').click();
+    await expect(act(page, 2)).toBeDisabled();
+    await dialog(page).locator('input[type="password"]').fill(MASTER);
     await shots(page, 'vault-konto-fehlt');
     await act(page, 2).click();
     await expect(bar).toHaveCount(0);

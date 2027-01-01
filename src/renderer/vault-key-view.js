@@ -339,28 +339,36 @@
 			return d;
 		}
 
-		/** restore() → { ok } (gone 'none'), save(password) (the encrypted file), remove() → { ok } (only after its own question). */
+		/** restore(password) → { ok } (gone 'none'), save(password) (the encrypted file), remove() → { ok } (only after its own question). */
 		function account(a) {
 			const { gone, count, restore, save, remove, done } = a;
 			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const input = el('input', { class: 'inp', type: 'password', id: `vk-p${++nid}`, autocomplete: 'off' });
+			input.addEventListener('input', () => paint());
+			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') again(); });
+			const again = async () => {
+				if (gone !== 'none' || !input.value) return;
+				const r = await send(d, err, paint, () => restore(input.value));
+				if (r && r.ok) { input.value = ''; d.close(); if (done) done('restored'); }
+			};
 			const d = open({
 				title: t(`vaultAccount.${gone}.title`),
 				sub: t(`vaultAccount.${gone}.sub`),
 				body: [
 					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: plural('vaultAccount.count', count) }), el('span', { text: t('vaultAccount.text') })]),
 					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: t(`vaultAccount.${gone}.takeTitle`) }), el('span', { text: t(`vaultAccount.${gone}.takeText`) })]),
+					...(gone === 'none' ? [el('div', { class: 'field' }, [el('label', { for: input.id, text: t('vaultAccount.password') }), input])] : []),
 					err,
 				],
 				actions: [
 					{ id: 'remove', label: t('vaultLost.remove'), cls: 'btn-danger vk-left', run: () => { d.close(); removeDialog({ title: t('vaultAccount.confirm.title'), sub: plural('vaultAccount.confirm.sub', count), sure: t('vaultAccount.confirm.sure'), remove, done }); } },
 					{ id: 'later', label: t('vaultLost.later'), cls: 'btn-ghost', run: () => d.close() },
 					...(gone === 'other' ? [{ id: 'save', label: t('vaultExport.button'), cls: 'btn-pri', run: () => { d.close(); exportDialog({ save, done: (x) => { if (done) done('saved', x); }, then: () => account(a) }); } }] : []),
-					...(gone === 'none' ? [{ id: 'ok', label: t('vaultAccount.restore'), cls: 'btn-pri', run: async () => {
-						const r = await send(d, err, () => {}, restore);
-						if (r && r.ok) { d.close(); if (done) done('restored'); }
-					} }] : []),
+					...(gone === 'none' ? [{ id: 'ok', label: t('vaultAccount.restore'), cls: 'btn-pri', run: again }] : []),
 				],
 			});
+			const paint = () => { if (d.buttons.ok) d.buttons.ok.disabled = !input.value; };
+			paint();
 			return d;
 		}
 

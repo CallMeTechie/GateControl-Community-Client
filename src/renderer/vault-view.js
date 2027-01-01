@@ -1199,7 +1199,7 @@
 			if (!gone) return;
 			keyView.account({
 				gone, count: S.entries.length,
-				restore: () => call(api.accountRestore), save: (pw) => call(api.exportEncrypted, pw), remove: () => call(api.copyDrop, true),
+				restore: (pw) => call(api.accountRestore, pw), save: (pw) => call(api.exportEncrypted, pw), remove: () => call(api.copyDrop, true),
 				done: (what, text) => { if (what === 'restored') toast(t('vaultAccount.restored'), 'success'); if (what === 'saved') toast(text, 'success'); refreshStatus(); },
 			});
 		}

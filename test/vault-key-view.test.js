@@ -150,8 +150,13 @@ describe('a new key of a vault (vault-key-view.js)', () => {
     await btn('ok').fire('click');
     assert.deepEqual(calls, ['take', 'remove']);
     await btn('later').fire('click');
-    view.account({ gone: 'none', count: 1, restore: async () => { calls.push('restore'); return { ok: true }; }, remove });
+    view.account({ gone: 'none', count: 1, restore: async (pw) => { calls.push('restore', pw); return { ok: true }; }, remove });
     await btn('ok').fire('click');
-    assert.deepEqual(calls, ['take', 'remove', 'restore']);
+    assert.deepEqual(calls, ['take', 'remove'], 'the password first');
+    const pw = scrim().find('input').find((i) => i.attrs.type === 'password');
+    pw.value = 'geheim';
+    await pw.fire('input');
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take', 'remove', 'restore', 'geheim']);
   });
 });

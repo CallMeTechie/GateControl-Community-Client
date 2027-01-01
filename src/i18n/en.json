@@ -284,7 +284,10 @@
       "helloOff": "Windows Hello is not turned on.",
       "helloOn": "“Stay signed in” does not work together with Windows Hello.",
       "safety": "The safety number has changed in the meantime. Close this window and compare it again.",
-      "keyCheck": "This vault has a new key. Check it first."
+      "keyCheck": "This vault has a new key. Check it first.",
+      "passwordChanged": "Your master password was changed on another device. Enter the new one.",
+      "accountGone": "Your Vault account is missing on the server. Look at the note above first.",
+      "importPassword": "This file is encrypted. Enter the password."
     },
     "notice": {
       "conflict": "Changed on two devices at once – both versions are kept (the copy is marked “conflict”).",
@@ -1347,7 +1350,8 @@
         "other": "{{ count }} entries disappear from this PC. This cannot be undone."
       },
       "sure": "I no longer need these entries"
-    }
+    },
+    "password": "Master password"
   },
   "vaultExport": {
     "title": "Save entries encrypted",
