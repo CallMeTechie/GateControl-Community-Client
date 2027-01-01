@@ -4,6 +4,8 @@
       "confirm": "Bestätige danach die Abfrage von Windows, sonst startet GateControl nicht wieder."
     },
     "open": {
+      "copyTitle": "Nur zum Ansehen",
+      "copy": "Diese Kopie ist nur zum Ansehen. Zum Bearbeiten nimm „Speichern unter“.",
       "title": "Öffnen hat nicht geklappt",
       "failed": "Windows hat das nicht geöffnet. Versuch es noch einmal.",
       "desktop": "Der Desktop von Windows antwortet noch nicht, zum Beispiel kurz nach dem Anmelden. Warte einen Moment und versuch es dann noch einmal."

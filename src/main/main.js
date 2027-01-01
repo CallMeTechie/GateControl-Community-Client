@@ -117,6 +117,8 @@ const shell = explorerShell(electronShell, {
 	platform: e2e ? 'e2e' : process.platform,
 	log: { warn: (...a) => log.warn(...a) },
 	onError: (err) => showNotification(t('ui.open.title'), t(err.code === 'no_desktop' || err.code === 'timeout' ? 'ui.open.desktop' : 'ui.open.failed'), { collapseKey: 'open', force: true }),
+	// a copy in the folder of openedDirOf() cannot be changed there; when Windows refuses the notification, the window shows it
+	onOpened: (file) => { if (openedBase && openedBase !== app.getPath('temp') && path.resolve(file).startsWith(openedBase + path.sep)) showNotification(t('ui.open.copyTitle'), t('ui.open.copy'), { collapseKey: 'open', force: true }); },
 });
 // Geöffnete Kopien: im Ordner für temporäre Dateien. Läuft die App unter einem anderen Windows-Konto, in einem Ordner, den
 // nur die angemeldete Person lesen kann; der Deinstaller räumt ihn weg (scripts/installer.nsh GC_OPENED_DIR).

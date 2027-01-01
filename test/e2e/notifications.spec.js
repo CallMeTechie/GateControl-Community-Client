@@ -328,4 +328,13 @@ test.describe('notification center', () => {
     await expect(page.locator('#notify-quiet-detail')).toBeHidden();
     await expect(page.locator('#notify-quiet-portal')).toBeDisabled(); // no portal URL without the VPN
   });
+
+  test('a notification that Windows refuses is shown in the window', async ({ launchApp }) => {
+    const { app, page } = await launchApp();
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('notify:fallback', { title: 'Nur zum Ansehen', body: 'Diese Kopie ist nur zum Ansehen.' });
+    });
+    await expect(page.locator('#notify-fallback')).toHaveText('Nur zum Ansehen – Diese Kopie ist nur zum Ansehen.');
+    if (process.env.GC_SHOT) await page.screenshot({ path: process.env.GC_SHOT });
+  });
 });

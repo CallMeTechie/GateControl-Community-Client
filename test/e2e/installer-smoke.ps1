@@ -93,6 +93,8 @@ $asarList = node -e "console.log(require('@electron/asar').listPackage(process.a
 Check ($LASTEXITCODE -eq 0) "app.asar readable"
 Check (-not ($asarList | Where-Object { $_ -match '^[\\/]test([\\/]|$)' })) "app.asar contains no test/ (e2e hooks not shipped)"
 Check ([bool]($asarList | Where-Object { $_ -match 'e2e-guard\.js$' })) "app.asar contains src/main/e2e-guard.js"
+Check ([bool]($asarList | Where-Object { $_ -match 'client-core[\\/]src[\\/]' })) "app.asar contains the core"
+Check (-not ($asarList | Where-Object { $_ -match 'client-core[\\/](files-helper|vpn-service)([\\/]|$)|\.rs$' })) "app.asar contains no sources of the core's own programs"
 
 # Firewall: only the rules the installer is designed to create.
 $rulesAfter = GcRules
