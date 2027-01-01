@@ -3,6 +3,7 @@
 // A real update of the installed app on Windows – nothing of it is a fake (no app-hooks.js, no stub of the updater):
 //
 //   node test/e2e/real-update.js keys      a throwaway signing key for the two test builds (never committed, never uploaded)
+//   ./test/e2e/like-a-pc.ps1               first: the person is signed in as on an ordinary PC
 //   node test/e2e/real-update.js run       needs dist-a and dist-b: two installers of this tree, A older than B, signed by it
 //
 //   1. the released app is installed and runs; the installer of A is started the way that app does it → A runs, one process,
@@ -16,7 +17,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync, spawn } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const pkg = require(path.join(ROOT, 'package.json'));
@@ -81,13 +82,14 @@ async function endApp() {
   await until('the app has ended', () => processes().length === 0, 30000);
 }
 
+/** As a double click of the person: with the rights of a normal user, which Windows raises (like-a-pc.ps1). */
+const asPerson = (file, args = '') => execFileSync('pwsh', ['-NoProfile', '-File', path.join(__dirname, 'as-person.ps1')], { env: { ...process.env, GC_FILE: file, GC_ARGS: args } });
+
 // ── The app, with its window ──
 const PORT = 9333;
-async function open(env = {}) {
+async function open() {
   const { chromium } = require('@playwright/test');
-  // The sandbox of the GPU process does not start on the CI machine (see installer-smoke.ps1)
-  const child = spawn(EXE, ['--disable-gpu-sandbox', `--remote-debugging-port=${PORT}`], { detached: true, stdio: 'ignore', env: { ...process.env, ...env } });
-  child.unref();
+  asPerson(EXE, `--remote-debugging-port=${PORT}`);
   const browser = await until('the window can be reached', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60000);
   const page = await until('the page of the app is there', async () => {
     for (const c of browser.contexts()) for (const p of c.pages()) if (await p.evaluate(() => !!globalThis.gatecontrol).catch(() => false)) return p;
@@ -161,8 +163,8 @@ async function run() {
   await first.browser.close();
   let pids = mains().map((p) => p.pid);
   must(pids.length === 1, `${old.version} runs`);
-  // core services/updater.js launchInstaller
-  spawn(installerOf('dist-a'), ['--updated'], { cwd: path.join(process.env.SystemRoot, 'System32'), detached: true, stdio: 'ignore', windowsHide: false }).unref();
+  // what core system/updater.js launchInstaller starts; the old app runs on meanwhile
+  asPerson(installerOf('dist-a'), '--updated');
   say(`the installer of ${A} was started, ${old.version} still runs`);
   await arrived(A, pids);
   await endApp();
@@ -173,7 +175,8 @@ async function run() {
   const mock = await startMockServer();
   const ca = path.join(TEMP, 'gc-test-server.pem');
   fs.writeFileSync(ca, mock.caPem);
-  const second = await open({ NODE_EXTRA_CA_CERTS: ca });
+  ps("[Environment]::SetEnvironmentVariable('NODE_EXTRA_CA_CERTS', $env:GC_FILE, 'User')", { GC_FILE: ca });
+  const second = await open();
   const now = await settings(second.page);
   must(now.app.theme === 'light' && now.app.checkInterval === 47 && now.tunnel.autoConnect === false, `${A} has the settings of ${old.version}`);
   await setupWithApiKey(second.page, mock);
@@ -196,18 +199,12 @@ async function run() {
   await until(`${A} has ended by itself`, () => mains().every((p) => !pids.includes(p.pid)), 60000);
   await arrived(B, pids);
   await endApp();
-  const third = await open({ NODE_EXTRA_CA_CERTS: ca });
+  const third = await open();
   const last = await settings(third.page);
   must(last.app.theme === 'light' && last.app.checkInterval === 47 && last.server.url === mock.url, `${B} has all settings, also the server`);
   await endApp();
   await mock.close();
   say('done');
-}
-
-async function probe() {
-  const old = await released();
-  execFileSync(old.file, ['/S'], { timeout: 180000 });
-  say(`${version()} is installed`);
 }
 
 function report() {
@@ -225,5 +222,4 @@ function report() {
 const what = process.argv[2];
 if (what === 'keys') keys();
 else if (what === 'run') run().then(() => process.exit(0), (err) => { console.error(err); report(); process.exit(1); });
-else if (what === 'probe') probe().then(() => process.exit(0), (err) => { console.error(err); report(); process.exit(1); });
 else { console.error('keys | run'); process.exit(2); }
