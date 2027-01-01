@@ -1156,7 +1156,9 @@
 			}
 			// a vault's new key this PC cannot place, or a key change whose members are still to be compared
 			if (KV && !keyView) keyView = KV.create({ t, host: rootEl, open: dialog, errorText: (r) => VS.errorText(r, t) });
+			if (keyView && st.gone) refs.banners.appendChild(keyView.accountBar(st.gone, accountDialog));
 			for (const v of keyView ? S.vaults : []) {
+				if (v.lost) { refs.banners.appendChild(keyView.lostBar(v, names().get(v.id), () => lostDialog(v))); continue; }
 				const b = keyView.bar(v, names().get(v.id), () => keyDialog(v));
 				if (b) refs.banners.appendChild(b);
 			}
@@ -1189,6 +1191,26 @@
 			if (c.check === 'key') keyView.question({ name, check: c, waits: true, confirm: (x) => call(api.confirmKeys, v.id, x), done });
 			else if (c.check === 'members') keyView.members({ name, members: c.members, confirm: (members) => call(api.confirmKeys, v.id, { members }), done });
 			else done();
+		}
+
+		/** „Ansehen“: the server does not know this account (status().gone). */
+		function accountDialog() {
+			const gone = S.status && S.status.gone;
+			if (!gone) return;
+			keyView.account({
+				gone, count: S.entries.length,
+				restore: () => call(api.accountRestore), remove: () => call(api.copyDrop, true),
+				done: (what) => { if (what === 'restored') toast(t('vaultAccount.restored'), 'success'); refreshStatus(); },
+			});
+		}
+
+		/** „Ansehen“ / „Fortsetzen“ of a vault the server does not list any more. */
+		async function lostDialog(v) {
+			const name = names().get(v.id);
+			const take = () => call(api.lostTake, v.id);
+			const done = (what) => { if (what === 'taken') toast(t('vaultLost.taken', { name }), 'success'); if (S.filter === v.id) S.filter = null; loadData(); };
+			if (v.lost.taking) { const r = await take(); if (!r.ok) fail(r); else done('taken'); return; }
+			keyView.lost({ name, count: v.count, lost: v.lost, take, remove: () => call(api.lostRemove, v.id, true), done });
 		}
 
 		function renderChips() {
@@ -3011,7 +3033,7 @@
 			const me = S.status && S.status.myUserId;
 			const head = [];
 			if (v.canManage) head.push(btn('btn-sec btn-sm', t('vault.rename'), () => nameDialog(t('vault.vaults.renameTitle'), name, t('vault.save'), (n) => call(api.renameVault, v.id, n))));
-			if (!v.personal) head.push(btn('btn-ghost btn-sm', t('vault.share.leave'), async () => {
+			if (!v.personal && !v.lost) head.push(btn('btn-ghost btn-sm', t('vault.share.leave'), async () => {
 				if (!(await confirm(t('vault.share.leaveConfirm', { name }), t('vault.share.leave'), true))) return;
 				const r = await call(api.removeMember, v.id, me);
 				if (!r.ok) fail(r); else setSub('vaults');

@@ -121,4 +121,33 @@ describe('a new key of a vault (vault-key-view.js)', () => {
     assert.deepEqual(calls, [['recover', key], ['rotate', ['a'], false], ['rotate', ['a', 'b'], false]]);
     assert.deepEqual(done, { ok: true });
   });
+
+  it('a vault missing on the server, and an account it does not know: the copy goes only after its own box', async () => {
+    assert.equal(view.lostBar({ lost: { ended: false, taking: false } }, 'Familie', () => {}).attrs['data-lost'], 'missing');
+    assert.equal(view.lostBar({ lost: { ended: true, taking: false } }, 'Familie', () => {}).attrs['data-lost'], 'ended');
+    const calls = [];
+    const take = async () => { calls.push('take'); return { ok: false, code: 'network' }; };
+    const remove = async () => { calls.push('remove'); return { ok: true }; };
+    view.lost({ name: 'Familie', count: 14, lost: { ended: false, unsent: 2 }, take, remove });
+    assert.ok(scrim().all().some((n) => n.textContent.includes('2 Änderungen hatte der Server noch nicht bekommen')));
+    await btn('ok').fire('click');
+    assert.ok(scrim().all().some((n) => n.textContent === 'Fehler network'), 'stays open');
+    await btn('remove').fire('click');
+    assert.deepEqual(boxes().map((b) => b.checked), [false]);
+    assert.equal(btn('ok').disabled, true);
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take']);
+    await tick(boxes()[0]);
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take', 'remove']);
+    view.account({ gone: 'other', count: 1, restore: take, remove });
+    assert.equal(btn('ok'), undefined);
+    await btn('remove').fire('click');
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take', 'remove']);
+    await btn('later').fire('click');
+    view.account({ gone: 'none', count: 1, restore: async () => { calls.push('restore'); return { ok: true }; }, remove });
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take', 'remove', 'restore']);
+  });
 });

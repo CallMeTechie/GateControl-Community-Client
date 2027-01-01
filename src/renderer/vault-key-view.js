@@ -5,10 +5,12 @@
  *   question()  a key this PC cannot place: who made it? "Schlüssel übernehmen" only after the box was ticked;
  *               "Niemand war es" is remembered, the bar stays red.
  *   members()   a key change of a shared vault: the safety numbers of the members not compared on this PC yet.
+ *   lost()      a vault the server does not list any more: to read, into a new vault, or its copy here goes (own question).
+ *   account()   the server does not know this Vault account: set up again from the copy, or the copy goes.
  *   devices()   "Neuen Schlüssel erzeugen" in Drive / Notizen: the devices not confirmed on this PC yet, and the
  *               recovery key (typed once, or a new one).
  *
- * No box is ever ticked beforehand. Texts: vaultKey.*; styles: styles/vault.css. Names only via textContent.
+ * No box is ever ticked beforehand. Texts: vaultKey.*, vaultLost.*, vaultAccount.*; styles: styles/vault.css. Names only via textContent.
  */
 (function (root, factory) {
 	const api = factory();
@@ -244,7 +246,98 @@
 			return d;
 		}
 
-		return { bar: barEl, question, members, devices, close };
+		// ── A vault the server does not list any more ─────────
+
+		const plural = (key, n, p = {}) => t(`${key}.${n === 1 ? 'one' : 'other'}`, { ...p, count: n });
+
+		/** v.lost: { ended, unsent, taking } → the bar with "Ansehen" / "Fortsetzen". */
+		function lostBar(v, name, run) {
+			const kind = v.lost.taking ? 'taking' : v.lost.ended ? 'ended' : 'missing';
+			return el('div', { class: 'vt-banner vt-banner-warn vk-bar', role: 'status', 'data-lost': kind }, [
+				icon('alert'), el('span', { text: t(`vaultLost.bar.${kind}`, { name }) }), button(t(v.lost.taking ? 'vaultLost.bar.go' : 'vaultLost.bar.show'), 'btn-ghost btn-sm', run, 'vault-lost-show'),
+			]);
+		}
+
+		/** count: entries here; take() → { ok }, remove() → { ok } (only after its own question). */
+		function lost({ name, count, lost: l, take, remove, done }) {
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const k = l.ended ? 'vaultLost.ended' : 'vaultLost.missing';
+			const text = [t(`${k}.text`), !l.ended && l.unsent ? plural('vaultLost.missing.unsent', l.unsent) : ''].filter(Boolean).join(' ');
+			const d = open({
+				title: t(`${k}.title`, { name }),
+				sub: t(`${k}.sub`),
+				body: [
+					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: plural(`${k}.count`, l.ended ? l.unsent : count) }), el('span', { text })]),
+					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: t('vaultLost.missing.takeTitle') }), el('span', { text: t(`${k}.takeText`) })]),
+					err,
+				],
+				actions: [
+					{ id: 'remove', label: t('vaultLost.remove'), cls: 'btn-danger vk-left', run: () => { d.close(); removeDialog({ title: t('vaultLost.confirm.title', { name }), sub: plural('vaultLost.confirm.sub', count), sure: t('vaultLost.confirm.sure'), remove, done }); } },
+					{ id: 'later', label: t('vaultLost.later'), cls: 'btn-ghost', run: () => d.close() },
+					{ id: 'ok', label: t('vaultLost.take'), cls: 'btn-pri', run: async () => {
+						const r = await send(d, err, () => {}, take);
+						if (r && r.ok) { d.close(); if (done) done('taken'); }
+					} },
+				],
+			});
+			return d;
+		}
+
+		/** A copy here goes: asked once more, the box never ticked beforehand. */
+		function removeDialog({ title, sub, sure: label, remove, done }) {
+			let sure = false;
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const d = open({
+				title,
+				sub,
+				body: [tick(label, (on) => { sure = on; paint(); }), err],
+				actions: [
+					{ id: 'later', label: t('vaultLost.cancel'), cls: 'btn-ghost', run: () => d.close() },
+					{ id: 'ok', label: t('vaultLost.remove'), cls: 'btn-danger', run: async () => {
+						if (!sure) return;
+						const r = await send(d, err, paint, remove);
+						if (r && r.ok) { d.close(); if (done) done('removed'); }
+					} },
+				],
+			});
+			const paint = () => { d.buttons.ok.disabled = !sure; };
+			paint();
+			return d;
+		}
+
+		// ── The server does not know this account ─────────────
+
+		/** gone: 'none' | 'other' (vault status().gone). */
+		function accountBar(gone, run) {
+			return el('div', { class: 'vt-banner vt-banner-warn vk-bar', role: 'status', 'data-gone': gone }, [
+				icon('alert'), el('span', { text: t(`vaultAccount.bar.${gone}`) }), button(t('vaultAccount.bar.show'), 'btn-ghost btn-sm', run, 'vault-gone-show'),
+			]);
+		}
+
+		/** restore() → { ok } (gone 'none'), remove() → { ok } (only after its own question). */
+		function account({ gone, count, restore, remove, done }) {
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const d = open({
+				title: t(`vaultAccount.${gone}.title`),
+				sub: t(`vaultAccount.${gone}.sub`),
+				body: [
+					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: plural('vaultAccount.count', count) }), el('span', { text: t('vaultAccount.text') })]),
+					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: t(`vaultAccount.${gone}.takeTitle`) }), el('span', { text: t(`vaultAccount.${gone}.takeText`) })]),
+					err,
+				],
+				actions: [
+					{ id: 'remove', label: t('vaultLost.remove'), cls: 'btn-danger vk-left', run: () => { d.close(); removeDialog({ title: t('vaultAccount.confirm.title'), sub: plural('vaultAccount.confirm.sub', count), sure: t('vaultAccount.confirm.sure'), remove, done }); } },
+					{ id: 'later', label: t('vaultLost.later'), cls: 'btn-ghost', run: () => d.close() },
+					...(gone === 'none' ? [{ id: 'ok', label: t('vaultAccount.restore'), cls: 'btn-pri', run: async () => {
+						const r = await send(d, err, () => {}, restore);
+						if (r && r.ok) { d.close(); if (done) done('restored'); }
+					} }] : []),
+				],
+			});
+			return d;
+		}
+
+		return { bar: barEl, question, members, devices, lostBar, lost, accountBar, account, close };
 	}
 
 	return { bar, devicesReady, create };

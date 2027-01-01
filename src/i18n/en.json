@@ -1266,5 +1266,86 @@
       "subNotes": "New notes in “{{ name }}” get it. You have not confirmed these devices here yet.",
       "subNotesNone": "New notes in “{{ name }}” get it."
     }
+  },
+  "vaultLost": {
+    "bar": {
+      "missing": "The vault “{{ name }}” is missing on the server. Your copy on this PC is still there.",
+      "ended": "The vault “{{ name }}” no longer exists for you. Changes of yours were never sent.",
+      "taking": "“{{ name }}” is being taken over into a new vault. Some of it is still missing.",
+      "show": "View",
+      "go": "Continue"
+    },
+    "missing": {
+      "title": "“{{ name }}” is missing on the server",
+      "sub": "That happens when GateControl was put back to an older backup or the vault was deleted.",
+      "count": {
+        "one": "1 entry is still on this PC",
+        "other": "{{ count }} entries are still on this PC"
+      },
+      "text": "You can still read them, but not change them.",
+      "unsent": {
+        "one": "The server had not received 1 change yet, it is still there too.",
+        "other": "The server had not received {{ count }} changes yet, they are still there too."
+      },
+      "takeTitle": "Take over into a new vault",
+      "takeText": "At first the new vault belongs only to you. Then you add the others again. Agree with them: it is enough if one person does this."
+    },
+    "ended": {
+      "title": "Unsent changes from “{{ name }}”",
+      "sub": "The vault was deleted, or you are no longer a member.",
+      "count": {
+        "one": "The server never received 1 change of yours",
+        "other": "The server never received {{ count }} changes of yours"
+      },
+      "text": "Only these are still on this PC. Everything else from the vault is gone.",
+      "takeText": "The new vault belongs only to you."
+    },
+    "later": "Later",
+    "take": "Take over",
+    "taken": "Taken over into the new vault “{{ name }}”",
+    "remove": "Remove copy",
+    "cancel": "Cancel",
+    "confirm": {
+      "title": "Remove the copy of “{{ name }}”?",
+      "sub": {
+        "one": "1 entry disappears from this PC. It does not exist on the server.",
+        "other": "{{ count }} entries disappear from this PC. They do not exist on the server."
+      },
+      "sure": "I no longer need the entries or have them in another vault"
+    }
+  },
+  "vaultAccount": {
+    "bar": {
+      "none": "Your Vault account is missing on the server. Your copy on this PC is still there.",
+      "other": "The server has another Vault account for you. The entries here belong to the previous one.",
+      "show": "View"
+    },
+    "none": {
+      "title": "Your Vault account is missing on the server",
+      "sub": "That happens when GateControl was put back to an older backup or the account was deleted.",
+      "takeTitle": "Set up again",
+      "takeText": "Your personal vault goes back to the server with all its entries. Master password and recovery key stay the same. Set up emergency access again afterwards."
+    },
+    "other": {
+      "title": "The server has another Vault account",
+      "sub": "That happens when you set up Vault anew on another device.",
+      "takeTitle": "Switch to the new account",
+      "takeText": "First write down what you still need. Then remove the copy on this PC and unlock with the new master password."
+    },
+    "count": {
+      "one": "1 entry is still on this PC",
+      "other": "{{ count }} entries are still on this PC"
+    },
+    "text": "You can still open and read them with your previous master password.",
+    "restore": "Set up again",
+    "restored": "Your Vault account is set up again",
+    "confirm": {
+      "title": "Remove the copy on this PC?",
+      "sub": {
+        "one": "1 entry disappears from this PC. This cannot be undone.",
+        "other": "{{ count }} entries disappear from this PC. This cannot be undone."
+      },
+      "sure": "I no longer need these entries"
+    }
   }
 }

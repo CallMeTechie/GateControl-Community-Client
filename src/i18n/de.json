@@ -1266,5 +1266,86 @@
       "subNotes": "Neue Notizen in „{{ name }}“ bekommen ihn. Diese Geräte hast du hier noch nicht bestätigt.",
       "subNotesNone": "Neue Notizen in „{{ name }}“ bekommen ihn."
     }
+  },
+  "vaultLost": {
+    "bar": {
+      "missing": "Der Tresor „{{ name }}“ fehlt auf dem Server. Deine Kopie auf diesem PC ist noch da.",
+      "ended": "Den Tresor „{{ name }}“ gibt es für dich nicht mehr. Änderungen von dir wurden nie gesendet.",
+      "taking": "„{{ name }}“ wird in einen neuen Tresor übernommen. Ein Teil fehlt noch.",
+      "show": "Ansehen",
+      "go": "Fortsetzen"
+    },
+    "missing": {
+      "title": "„{{ name }}“ fehlt auf dem Server",
+      "sub": "Das kommt vor, wenn GateControl auf eine ältere Sicherung zurückgesetzt oder der Tresor gelöscht wurde.",
+      "count": {
+        "one": "1 Eintrag liegt noch auf diesem PC",
+        "other": "{{ count }} Einträge liegen noch auf diesem PC"
+      },
+      "text": "Du kannst sie weiter lesen, aber nicht ändern.",
+      "unsent": {
+        "one": "1 Änderung hatte der Server noch nicht bekommen, auch sie ist noch da.",
+        "other": "{{ count }} Änderungen hatte der Server noch nicht bekommen, auch sie sind noch da."
+      },
+      "takeTitle": "In einen neuen Tresor übernehmen",
+      "takeText": "Der neue Tresor gehört zuerst nur dir. Danach fügst du die anderen wieder hinzu. Sprecht euch ab: Es reicht, wenn eine Person das macht."
+    },
+    "ended": {
+      "title": "Nicht gesendete Änderungen aus „{{ name }}“",
+      "sub": "Der Tresor wurde gelöscht, oder du bist kein Mitglied mehr.",
+      "count": {
+        "one": "1 Änderung von dir hat der Server nie bekommen",
+        "other": "{{ count }} Änderungen von dir hat der Server nie bekommen"
+      },
+      "text": "Nur diese sind noch auf diesem PC. Alles andere aus dem Tresor ist weg.",
+      "takeText": "Der neue Tresor gehört nur dir."
+    },
+    "later": "Später",
+    "take": "Übernehmen",
+    "taken": "In den neuen Tresor „{{ name }}“ übernommen",
+    "remove": "Kopie entfernen",
+    "cancel": "Abbrechen",
+    "confirm": {
+      "title": "Kopie von „{{ name }}“ entfernen?",
+      "sub": {
+        "one": "1 Eintrag verschwindet von diesem PC. Auf dem Server gibt es ihn nicht.",
+        "other": "{{ count }} Einträge verschwinden von diesem PC. Auf dem Server gibt es sie nicht."
+      },
+      "sure": "Ich brauche die Einträge nicht mehr oder habe sie in einem anderen Tresor"
+    }
+  },
+  "vaultAccount": {
+    "bar": {
+      "none": "Auf dem Server fehlt dein Vault-Konto. Deine Kopie auf diesem PC ist noch da.",
+      "other": "Auf dem Server gibt es ein anderes Vault-Konto für dich. Die Einträge hier gehören zum bisherigen.",
+      "show": "Ansehen"
+    },
+    "none": {
+      "title": "Dein Vault-Konto fehlt auf dem Server",
+      "sub": "Das kommt vor, wenn GateControl auf eine ältere Sicherung zurückgesetzt oder das Konto gelöscht wurde.",
+      "takeTitle": "Wieder einrichten",
+      "takeText": "Dein persönlicher Tresor kommt mit allen Einträgen zurück auf den Server. Master-Passwort und Wiederherstellungsschlüssel bleiben gleich. Den Notfallzugriff richtest du danach neu ein."
+    },
+    "other": {
+      "title": "Auf dem Server gibt es ein anderes Vault-Konto",
+      "sub": "Das kommt vor, wenn du Vault auf einem anderen Gerät neu eingerichtet hast.",
+      "takeTitle": "Zum neuen Konto wechseln",
+      "takeText": "Schreib dir vorher ab, was du noch brauchst. Dann entferne die Kopie auf diesem PC und entsperre mit dem neuen Master-Passwort."
+    },
+    "count": {
+      "one": "1 Eintrag liegt noch auf diesem PC",
+      "other": "{{ count }} Einträge liegen noch auf diesem PC"
+    },
+    "text": "Du kannst sie weiter mit deinem bisherigen Master-Passwort öffnen und lesen.",
+    "restore": "Wieder einrichten",
+    "restored": "Dein Vault-Konto ist wieder eingerichtet",
+    "confirm": {
+      "title": "Kopie auf diesem PC entfernen?",
+      "sub": {
+        "one": "1 Eintrag verschwindet von diesem PC. Das lässt sich nicht rückgängig machen.",
+        "other": "{{ count }} Einträge verschwinden von diesem PC. Das lässt sich nicht rückgängig machen."
+      },
+      "sure": "Ich brauche diese Einträge nicht mehr"
+    }
   }
 }
