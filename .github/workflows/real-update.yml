@@ -1,0 +1,57 @@
+name: Real update (Windows)
+
+# Versuch: ein echtes Update der installierten App (test/e2e/real-update.js), ohne Nachbildung von Windows.
+
+on:
+  push:
+    branches: [versuch/echtes-update]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-update-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Auth for transitive @callmetechie/gatecontrol-config-hash via GitHub Packages (.npmrc).
+  NODE_AUTH_TOKEN: ${{ secrets.GC_PAT }}
+
+jobs:
+  update:
+    name: Real update (released → A → B)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Checkout pinned core (core.ref)
+        shell: bash
+        run: bash scripts/fetch-core.sh --link
+      - name: Install dependencies
+        shell: bash
+        run: npm install --no-audit --no-fund
+      # The key is made here and is gone with this machine; the builds are not uploaded
+      - name: Two test builds, A and B
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          node test/e2e/real-update.js keys
+          IFS=. read -r X Y Z <<< "$(node -p "require('./package.json').version")"
+          for n in a b; do
+            Z=$((Z + 1))
+            npm version "$X.$Y.$Z" --no-git-tag-version > /dev/null
+            npx electron-builder --win nsis --publish never -c.directories.output="dist-$n" -c.electronFuses.enableNodeOptionsEnvironmentVariable=true
+            UPDATE_SIGNING_KEY="$(cat "$RUNNER_TEMP/gc-test-signing-key.pem")" node scripts/sign-update.js --product community --dist "dist-$n"
+            rm -rf "dist-$n/win-unpacked"
+          done
+          rm -f "$RUNNER_TEMP/gc-test-signing-key.pem"
+      - name: Released app → A → B
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/real-update.js run
