@@ -19,14 +19,18 @@ $plain = [Convert]::ToBase64String($bytes) + 'aA1!'
 Write-Host "::add-mask::$plain"
 Set-LocalUser -Name $me -Password (ConvertTo-SecureString $plain -AsPlainText -Force)
 $cred = [pscredential]::new("$env:COMPUTERNAME\$me", (ConvertTo-SecureString $plain -AsPlainText -Force))
-$cred | Export-Clixml (Join-Path $env:RUNNER_TEMP 'person.xml') # readable by this user on this machine only
+# The password is random, masked in the log and gone with this machine. (Not through DPAPI: its keys went with the old password.)
+$file = Join-Path $env:RUNNER_TEMP 'person.txt'
+Set-Content -LiteralPath $file -Value '' -NoNewline
+icacls $file /inheritance:r /grant:r "${me}:F" | Out-Null
+Set-Content -LiteralPath $file -Value $plain -NoNewline
 
 function Person([string]$file, [string]$arguments) {
   $o = @{ FilePath = $file; Credential = $cred; LoadUserProfile = $true; WorkingDirectory = "$env:SystemRoot\System32"; PassThru = $true }
   if ($arguments) { $o.ArgumentList = $arguments }
   Start-Process @o
 }
-$info = Join-Path $env:RUNNER_TEMP 'person.txt'
+$info = Join-Path $env:RUNNER_TEMP 'person-groups.txt'
 Person 'cmd.exe' "/c whoami /groups > `"$info`"" | Wait-Process -Timeout 30
 Write-Host "the person: $((Get-Content $info | Select-String 'Mandatory Label|S-1-5-32-544') -join ' | ')"
 Write-Host "the runner: $((whoami /groups | Select-String 'Mandatory Label|S-1-5-32-544') -join ' | ')"
