@@ -204,6 +204,28 @@ async function run() {
   say('done');
 }
 
+/** Does the released app run on this machine the way Windows starts it, without a switch – and if not, why? */
+async function probe() {
+  const old = await released();
+  execFileSync(old.file, ['/S'], { timeout: 180000 });
+  console.log(ps("whoami; (Get-Process -Id $PID).SessionId; query session; Get-Process explorer -ErrorAction SilentlyContinue | Select-Object Id, SessionId | Out-String; (Get-CimInstance Win32_VideoController).Name; [Environment]::UserInteractive; (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA"));
+  const out = (name) => path.join(TEMP, `probe-${name}.txt`);
+  const ways = {
+    plain: () => spawn(EXE, [], { detached: true, stdio: ['ignore', fs.openSync(out('plain'), 'a'), fs.openSync(out('plain'), 'a')], env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1' } }),
+    switch: () => spawn(EXE, ['--disable-gpu-sandbox'], { detached: true, stdio: 'ignore' }),
+    explorer: () => spawn('explorer.exe', [EXE], { detached: true, stdio: 'ignore' }),
+    task: () => ps("$a = New-ScheduledTaskAction -Execute $env:GC_FILE; $p = New-ScheduledTaskPrincipal -UserId (whoami) -LogonType Interactive -RunLevel Highest; Register-ScheduledTask -TaskName gcprobe -Action $a -Principal $p -Force | Out-Null; Start-ScheduledTask gcprobe", { GC_FILE: EXE }),
+  };
+  for (const [name, start] of Object.entries(ways)) {
+    try { start(); } catch (e) { say(`${name}: ${e.message.slice(0, 300)}`); continue; }
+    const seen = [];
+    for (let i = 0; i < 8; i++) { await sleep(2500); seen.push(processes().length); }
+    say(`${name}: processes ${seen.join(' ')}`);
+    if (fs.existsSync(out(name))) console.log(fs.readFileSync(out(name), 'utf8').split('\n').filter((l) => /FATAL|ERROR|gpu/i.test(l)).slice(-12).join('\n'));
+    await endApp().catch(() => {});
+  }
+}
+
 function report() {
   const show = (title, fn) => { try { console.log(`--- ${title}\n${fn()}`); } catch (e) { console.log(`--- ${title}: ${e.message.slice(0, 200)}`); } };
   show('version', () => version());
@@ -219,4 +241,5 @@ function report() {
 const what = process.argv[2];
 if (what === 'keys') keys();
 else if (what === 'run') run().then(() => process.exit(0), (err) => { console.error(err); report(); process.exit(1); });
+else if (what === 'probe') probe().then(() => process.exit(0), (err) => { console.error(err); report(); process.exit(1); });
 else { console.error('keys | run'); process.exit(2); }

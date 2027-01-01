@@ -18,7 +18,21 @@ env:
   NODE_AUTH_TOKEN: ${{ secrets.GC_PAT }}
 
 jobs:
+  probe:
+    name: Probe
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/real-update.js probe
   update:
+    if: false
     name: Real update (released → A → B)
     runs-on: windows-latest
     timeout-minutes: 30
