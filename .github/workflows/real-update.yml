@@ -1,0 +1,79 @@
+name: Real update (Windows)
+
+# A real update of the installed app (test/e2e/real-update.js), nothing of it a fake: the released version is updated to this
+# tree (A), and A updates itself to a second build (B). Part of the release (release.yml waits for it), and run for pull
+# requests that touch what an update goes through.
+
+on:
+  workflow_call:
+    secrets:
+      GC_PAT:
+        required: true
+  pull_request:
+    branches: [master]
+    paths:
+      - core.ref
+      - package.json
+      - package-lock.json
+      - build/**
+      - scripts/**
+      - src/main/**
+      - test/e2e/real-update.js
+      - test/e2e/*.ps1
+      - test/e2e/support/**
+      - .github/workflows/real-update.yml
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Real update (released → A → B)
+    runs-on: windows-latest
+    timeout-minutes: 20 # the builds, and at most 12 minutes of real-update.js (it ends by itself and says where it was)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Checkout pinned core (core.ref)
+        shell: bash
+        run: bash scripts/fetch-core.sh --link
+      # the only step that gets it: the builds and the started apps do not need it
+      - name: Install dependencies
+        shell: bash
+        env:
+          # Auth for transitive @callmetechie/gatecontrol-config-hash via GitHub Packages (.npmrc).
+          NODE_AUTH_TOKEN: ${{ secrets.GC_PAT }}
+        run: npm install --no-audit --no-fund
+      - name: The released app
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --dir dist-released -p update-manifest.json -p update-manifest.json.sig -p '*Setup*.exe'
+          mv dist-released/*Setup*.exe dist-released/setup.exe
+      # The key is made here and is gone with this machine; the builds are not uploaded
+      - name: Two test builds, A and B
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          node test/e2e/real-update.js keys
+          # counted from the released one: this tree can be behind it (another release meanwhile)
+          IFS=. read -r X Y Z <<< "$(node -p "require('./dist-released/update-manifest.json').version")"
+          for n in a b; do
+            Z=$((Z + 1))
+            npm version "$X.$Y.$Z" --no-git-tag-version > /dev/null
+            npx electron-builder --win nsis --publish never -c.directories.output="dist-$n" -c.electronFuses.enableNodeOptionsEnvironmentVariable=true
+            UPDATE_SIGNING_KEY="$(cat "$RUNNER_TEMP/gc-test-signing-key.pem")" node scripts/sign-update.js --product community --dist "dist-$n"
+            rm -rf "dist-$n/win-unpacked"
+          done
+          rm -f "$RUNNER_TEMP/gc-test-signing-key.pem"
+      - name: Signed in as on an ordinary PC
+        shell: pwsh
+        run: ./test/e2e/like-a-pc.ps1
+      - name: Released app → A → B
+        shell: bash
+        run: node test/e2e/real-update.js run

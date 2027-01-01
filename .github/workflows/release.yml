@@ -81,8 +81,19 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
 
+  # The released app finds its way to this version, and this one to the next
+  real-update:
+    name: Update Gate
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    uses: ./.github/workflows/real-update.yml
+    permissions:
+      contents: read
+    secrets:
+      GC_PAT: ${{ secrets.GC_PAT }}
+
   release:
-    needs: [decide, security-gate, test-gate]
+    needs: [decide, security-gate, test-gate, real-update]
     runs-on: windows-latest
     # decide skips ci/docs/test/style/chore commits, incl. our own version bump (no loop)
     if: needs.decide.outputs.release == 'true'
