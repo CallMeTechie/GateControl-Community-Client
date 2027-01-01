@@ -26,7 +26,8 @@ jobs:
   playwright:
     name: Playwright (electron .) ${{ matrix.part }}/2
     runs-on: windows-latest
-    # Playwright splits by spec file; the number of parts is in the name above and in --shard below.
+    # Split by test, not by file (--fully-parallel); within a part one after the other (workers: 1 in the config). The number of
+    # parts is in the name above and in --shard below.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -50,7 +51,7 @@ jobs:
 
       - name: Run e2e suite
         shell: bash
-        run: npm run test:e2e -- --shard=${{ matrix.part }}/2
+        run: npm run test:e2e -- --fully-parallel --shard=${{ matrix.part }}/2
 
       - name: Upload traces, screenshots and logs
         if: failure()
