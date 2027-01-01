@@ -46,7 +46,7 @@ const DIR = path.join(process.env.ProgramFiles || 'C:\\Program Files', pkg.build
 const EXE = path.join(DIR, `${pkg.build.productName}.exe`);
 const ps = (script, env = {}) => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', env: { ...process.env, ...env } }).trim();
 const list = (script, env) => { const t = ps(`ConvertTo-Json -Compress -Depth 3 @(${script})`, env); return t ? JSON.parse(t) : []; };
-const version = () => { try { return ps('(Get-Item -LiteralPath $env:GC_FILE).VersionInfo.ProductVersion', { GC_FILE: EXE }); } catch { return null; } };
+const version = () => { try { return ps('(Get-Item -LiteralPath $env:GC_FILE).VersionInfo.ProductVersion', { GC_FILE: EXE }).split('.').slice(0, 3).join('.'); } catch { return null; } };
 /** Processes of the installed app; main: not the ones Chromium starts itself. */
 const processes = () => list("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:GC_FILE } | Select-Object ProcessId, ParentProcessId, CommandLine", { GC_FILE: EXE })
   .map((p) => ({ pid: p.ProcessId, main: !/ --type=/.test(p.CommandLine || ''), line: p.CommandLine }));
