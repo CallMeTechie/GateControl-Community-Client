@@ -2,7 +2,7 @@
 
 // „Namen im VPN“: the server answers device names in several zones
 // (internalDns.domains). main.js keeps one DNS rule per zone (client-core
-// DnsPolicy.rulesFor / sync): on connect, after every config check, none
+// utils/dns-rules.js, system.names): on connect, after every config check, none
 // after disconnect.
 
 const { describe, it } = require('node:test');
@@ -19,9 +19,8 @@ const from = (needle, length) => {
 
 describe('main.js DNS rules for device names', () => {
   it('one rule per zone of the server, only while the tunnel is up', () => {
-    const sync = from('async function syncPeerDnsRules(', 500);
-    assert.match(sync, /DnsPolicy\.rulesFor\(\{\s*internalDns: store\.get\('tunnel\.internalDns'\),/);
-    assert.match(sync, /if \(!tunnelState\.connected\) return;\s*await dnsPolicy\.sync\(rules, \{ force \}\);/);
+    assert.match(from('async function syncPeerDnsRules(', 200), /await system\.names\.update\(\{ force \}\);/);
+    assert.match(from('system = createSystem(', 700), /const wgConfig = await wgService\.readConfig\(WG_CONFIG_FILE\);[^;]*return tunnelState\.connected \? \{ internalDns: store\.get\('tunnel\.internalDns'\), wgConfig \} : null;/);
   });
 
   it('on connect the rules are set anew', () => {
@@ -30,17 +29,17 @@ describe('main.js DNS rules for device names', () => {
 
   it('every config check brings the rules in step, also without a new config', () => {
     const check = from('function checkConfigNow()', 900);
-    assert.match(check, /if \(apiClient\.internalDns !== undefined\) rememberInternalDns\(\);\s*if \(!newConfig\) \{\s*if \(dnsPolicy && tunnelState\.connected\) await syncPeerDnsRules\(\);\s*return;/);
+    assert.match(check, /if \(apiClient\.internalDns !== undefined\) rememberInternalDns\(\);\s*if \(!newConfig\) \{\s*if \(dnsRulesUsed && tunnelState\.connected\) await syncPeerDnsRules\(\);\s*return;/);
   });
 
   it('disconnect removes all own rules before the tunnel goes down', () => {
     const down = from('async function disconnectTunnel()', 700);
-    assert.match(down, /await dnsPolicy\.removeAll\(\);/);
-    assert.ok(down.indexOf('dnsPolicy.removeAll()') < down.indexOf('wgService.disconnect()'));
+    assert.match(down, /if \(dnsRulesUsed\) await system\.names\.clear\(\);/);
+    assert.ok(down.indexOf('system.names.clear()') < down.indexOf('wgService.disconnect()'));
   });
 
   it('no single fixed rule any more, no zone in the program', () => {
-    assert.ok(!/DnsPolicy\.ruleFor\(|dnsPolicy\.add\(/.test(MAIN_JS));
+    assert.ok(!/DnsPolicy|ruleFor\(/.test(MAIN_JS));
     assert.ok(!/gc\.internal/.test(MAIN_JS));
   });
 });
