@@ -5,7 +5,7 @@
  * All business logic lives in the core package.
  */
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, Notification, screen, nativeTheme, shell: electronShell, clipboard, safeStorage, powerMonitor, globalShortcut } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain: electronIpc, nativeImage, dialog, Notification, screen, nativeTheme, shell: electronShell, clipboard, safeStorage, powerMonitor, globalShortcut } = require('electron');
 // Chats "Standort senden": navigator.geolocation from the Windows location
 // service (Electron has no key for Google's network location).
 if (process.platform === 'win32') app.commandLine.appendSwitch('enable-features', 'WinrtGeolocationImplementation');
@@ -59,7 +59,7 @@ const {
 // „Anzeigen“ (GateDrop, log export) through explorer.exe: the elevated app's own showItemInFolder can do nothing.
 const { explorerShell } = require('@gatecontrol/client-core');
 // Window guard for every webContents (core utils/window-guard).
-const { installWindowGuard } = require('@gatecontrol/client-core');
+const { installWindowGuard, guardIpc } = require('@gatecontrol/client-core');
 // Autostart: Task Scheduler task from a task XML (core utils/autostart-task).
 const { autostartTask, windowsPaths } = require('@gatecontrol/client-core');
 const { createAutostart } = require('./autostart');
@@ -513,6 +513,8 @@ async function connectTunnel() {
 		checkPeerExpiry();
 
 	} catch (err) {
+		// Disconnected meanwhile: not an error; the disconnect says what the state is.
+		if ((err.code || err.reason) === 'aborted') { log.info('Verbinden beendet: inzwischen getrennt'); return; }
 		log.error('Tunnel-Verbindung fehlgeschlagen:', err);
 		updateTray('disconnected');
 		broadcastState('error', err.message);
@@ -1013,7 +1015,7 @@ async function initServices() {
 		log,
 	}) : null;
 	vaultQuick = vault && setupVaultQuick ? setupVaultQuick({
-		BrowserWindow, globalShortcut, screen, ipcMain, vault, log,
+		BrowserWindow, globalShortcut, screen, ipcMain: electronIpc, vault, log,
 		preload: path.join(__dirname, 'vault-quick-preload.js'),
 		html: path.join(__dirname, '..', 'renderer', 'vault-quick.html'),
 		getTheme: () => resolvedAppTheme(),
@@ -1217,7 +1219,8 @@ app.whenReady().then(async () => {
 	supportBundle = createSupportBundleSender(ipcCtx, {
 		collect: withDeviceId(collectSupportBundle, () => shortDeviceId(getMachineFingerprint, log)),
 	});
-	registerBaseHandlers(ipcMain, { ...ipcCtx, supportBundle });
+	registerBaseHandlers(electronIpc, { ...ipcCtx, supportBundle, alsoFrom: (channel) => vaultQuick?.windowFor(channel) || null });
+	const ipcMain = guardIpc(electronIpc, () => mainWindow, { log });
 
 	// Geräte-ID für Einstellungen → Über: nur die Kurzform (erste 8 Hex des
 	// Machine-Fingerprints, wie auf der Benutzer-Seite des Servers), nie der

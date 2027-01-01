@@ -96,9 +96,11 @@ function install({ app, env }) {
     async readConfig(configPath) { return fs.promises.readFile(configPath, 'utf8'); }
     async connect() {
       record('wg.connect');
+      // state.wgWaits: connecting takes until somebody disconnects, and ends as in the core then
+      if (state.wgWaits) await new Promise((_resolve, reject) => { this.stop = () => reject(Object.assign(new Error('E2E: aborted'), { reason: 'aborted' })); });
       throw new Error('E2E: WireGuard tunnel is stubbed');
     }
-    async disconnect() { record('wg.disconnect'); this.connected = false; }
+    async disconnect() { record('wg.disconnect'); this.connected = false; if (this.stop) this.stop(); }
     async isConnected() { return false; }
     async isInstalled() { return true; }
     async getVersion() { return 'e2e-stub'; }
@@ -189,6 +191,11 @@ function install({ app, env }) {
   const realHello = require(helloFile);
   const { createFakeHello } = require('./hello-fake');
   state.hello = { fake: null };
+  // Linux runs (xvfb, no keyring): safeStorage with its in-memory key, so the DPAPI-bound parts can be tested there; Windows
+  // keeps the real DPAPI
+  const { safeStorage } = require('electron');
+  if (process.platform === 'linux' && safeStorage && typeof safeStorage.setUsePlainTextEncryption === 'function') safeStorage.setUsePlainTextEncryption(true);
+
   state.useFakeHello = () => { state.hello.fake = createFakeHello(); return true; };
   stubModule(helloFile, {
     ...realHello,
