@@ -12,6 +12,7 @@
 //   2. A finds B at a test server (https, signed manifest), loads it into its folder, checks it, starts it → B runs, the same,
 //      with its window and without the VPN, as A was
 //   3. the installer of B by hand → its last page waits for the person
+//   4. an update after which Windows refuses to start the app → the last page is there again, and its button starts it
 //
 // The window is driven through Chromium's own debugging port. Two things differ from a release, both only in the test builds: the public
 // key, and the fuse that lets NODE_EXTRA_CA_CERTS name the certificate of the test server.
@@ -47,13 +48,15 @@ function keys() {
 // ── Windows ──
 const DIR = path.join(process.env.ProgramFiles || 'C:\\Program Files', pkg.build.productName);
 const EXE = path.join(DIR, `${pkg.build.productName}.exe`);
-const ps = (script, env = {}) => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', env: { ...process.env, ...env } }).trim();
+const ps = (script, env = {}) => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', timeout: 60000, env: { ...process.env, ...env } }).trim();
 const list = (script, env) => { const t = ps(`ConvertTo-Json -Compress -Depth 3 @(${script})`, env); return t ? JSON.parse(t) : []; };
 const version = () => { if (!fs.existsSync(EXE)) return null; try { return ps('(Get-Item -LiteralPath $env:GC_FILE).VersionInfo.ProductVersion', { GC_FILE: EXE }).split('.').slice(0, 3).join('.'); } catch { return null; } };
 /** Processes of the installed app; main: not the ones Chromium starts itself. */
-const processes = () => list("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:GC_FILE } | Select-Object ProcessId, ParentProcessId, CommandLine", { GC_FILE: EXE })
-  .map((p) => ({ pid: p.ProcessId, main: !/ --type=/.test(p.CommandLine || ''), line: p.CommandLine }));
+const processes = () => list("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:GC_FILE } | Select-Object ProcessId, CommandLine, @{ n = 'Since'; e = { $_.CreationDate.ToString('o') } }", { GC_FILE: EXE })
+  .map((p) => ({ pid: p.ProcessId, since: p.Since, main: !/ --type=/.test(p.CommandLine || ''), line: p.CommandLine }));
 const mains = () => processes().filter((p) => p.main);
+/** Which process it is; Windows gives the number of one that has ended to the next one. */
+const idOf = (p) => `${p.pid} ${p.since}`;
 const installers = () => list("Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*Setup*' -or $_.Name -like 'Un_*' -or $_.Name -like 'old-uninstaller*' } | Select-Object ProcessId, Name");
 
 /** The window of the installer: what its first button says (and, with press, pressing it as the person does). → text | null */
@@ -85,7 +88,7 @@ async function endApp() {
 }
 
 /** As a double click of the person: with the rights of a normal user, which Windows raises (like-a-pc.ps1). */
-const asPerson = (file, args = '') => execFileSync('pwsh', ['-NoProfile', '-File', path.join(__dirname, 'as-person.ps1')], { env: { ...process.env, GC_FILE: file, GC_ARGS: args } });
+const asPerson = (file, args = '') => execFileSync('pwsh', ['-NoProfile', '-File', path.join(__dirname, 'as-person.ps1')], { timeout: 60000, env: { ...process.env, GC_FILE: file, GC_ARGS: args } });
 
 // ── The app, with its window ──
 const PORT = 9333;
@@ -102,7 +105,7 @@ async function open() {
 const settings = (page) => page.evaluate(() => window.gatecontrol.config.getAll());
 
 /** The installer has put its files there. page: somebody has to press the button on its last page; otherwise nothing is pressed. */
-async function arrived(want, before, { page = false } = {}) {
+async function arrived(want, before, { page = false, updated = !page } = {}) {
   await until(`the files are those of ${want}`, () => version() === want, 180000);
   if (page) {
     const button = await until('the installer shows its last page', () => { const t = installerButton(); return t && /finish|fertig/i.test(t) && t; }, 120000);
@@ -112,12 +115,12 @@ async function arrived(want, before, { page = false } = {}) {
   }
   const running = await until('the app was started by the installer', () => { const m = mains(); return m.length && m; }, 120000);
   await until('no installer is left', () => installers().length === 0, 60000);
-  must(running.every((p) => !before.includes(p.pid)), `${want} runs, the installer has ended${page ? '' : ' by itself'}`);
-  must(running[0].line.includes('--updated') === !page, running.map((p) => p.line).join(' | '));
+  must(running.every((p) => !before.includes(idOf(p))), `${want} runs, the installer has ended${page ? '' : ' by itself'}`);
+  must(running[0].line.includes('--updated') === updated, running.map((p) => p.line).join(' | '));
   await sleep(20000);
   const later = mains();
   must(later.length === 1, `after 20 s exactly one runs (${later.length})`);
-  must(later[0].pid === running[0].pid, 'it is still the same one');
+  must(idOf(later[0]) === idOf(running[0]), 'it is still the same one');
 }
 /** Does the app show a window? */
 const visible = () => ps('(Get-Process -Id $env:GC_PID).MainWindowHandle', { GC_PID: String(mains()[0].pid) }) !== '0';
@@ -161,7 +164,7 @@ async function run() {
   const mine = await settings(first.page);
   must(mine.app.theme === 'light' && mine.app.checkInterval === 47 && mine.tunnel.autoConnect === false, 'its settings are changed');
   await first.browser.close();
-  let pids = mains().map((p) => p.pid);
+  let pids = mains().map(idOf);
   must(pids.length === 1, `${old.version} runs`);
   // what core system/updater.js launchInstaller starts; the old app runs on meanwhile
   asPerson(installerOf('dist-a'), '--updated');
@@ -199,11 +202,11 @@ async function run() {
   must(fs.existsSync(loaded) && fs.statSync(loaded).size === offer.size, `it is loaded into ${folder}`);
   const rights = ps('(Get-Acl -LiteralPath $env:GC_FILE).Sddl', { GC_FILE: folder });
   must(/^O:(BA|SY)/.test(rights) && /D:P/.test(rights) && !/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(rights), `only administrators can change it: ${rights}`);
-  pids = mains().map((p) => p.pid);
+  pids = mains().map(idOf);
   must(pids.length === 1, `${A} runs`);
   await updateInstallButton(second.page).click();
   say('„Installieren“ was clicked');
-  await until(`${A} has ended by itself`, () => mains().every((p) => !pids.includes(p.pid)), 60000);
+  await until(`${A} has ended by itself`, () => mains().every((p) => !pids.includes(idOf(p))), 60000);
   const lines = log().length;
   await arrived(B, pids);
   must(visible(), `${B} shows its window again`);
@@ -218,6 +221,17 @@ async function run() {
   asPerson(installerOf('dist-b'));
   await arrived(B, [], { page: true });
   must(!visible(), 'an ordinary start: in the background, as the settings say');
+  await endApp();
+
+  // ── 4. an update, and Windows does not let the app start: as if somebody says no to its question ──
+  const refuse = (on) => ps("Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' ValidateAdminCodeSignatures $env:GC_ON -Type DWord", { GC_ON: on ? '1' : '0' });
+  asPerson(installerOf('dist-b'), '--updated');
+  await until('the installer runs', () => installers().length > 0, 30000);
+  refuse(true); // no rights for programs that are not signed for Windows: the app is one of them
+  const button = await until('the installer shows its last page', () => { const t = installerButton(); return t && /finish|fertig/i.test(t) && t; }, 180000);
+  must(mains().length === 0, `the app was not started, „${button}“ is there again`);
+  refuse(false);
+  await arrived(B, [], { page: true, updated: true });
   await endApp();
   await mock.close();
   say('done');
@@ -240,7 +254,18 @@ function report() {
   show('events', () => ps("Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Where-Object { $_.Id -in 1000,1001 } | Select-Object -First 4 | ForEach-Object { $_.Message }"));
 }
 
+/** Says what there is to see, then the end – before the job is stopped from outside, which would say nothing. */
+const LIMIT_MS = 12 * 60000;
+function ended(err) {
+  console.error(err);
+  report();
+  process.exit(1);
+}
+
 const what = process.argv[2];
 if (what === 'keys') keys();
-else if (what === 'run') run().then(() => process.exit(0), (err) => { console.error(err); report(); process.exit(1); });
+else if (what === 'run') {
+  setTimeout(() => ended(new Error(`FAILED: not done after ${LIMIT_MS / 60000} minutes`)), LIMIT_MS);
+  run().then(() => process.exit(0), ended);
+}
 else { console.error('keys | run'); process.exit(2); }

@@ -386,11 +386,47 @@
     ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
   FunctionEnd
 
+  ; $0 = 1, sobald die App laeuft. Windows fragt vorher nach Administratorrechten
+  ; (consent.exe); solange die Frage offen ist, wird gewartet. Ist sie weg und
+  ; die App nach 15 Sekunden nicht da, hat jemand abgelehnt oder sie startet
+  ; nicht: 0. Spaetestens nach 10 Minuten geht es weiter.
+  Function GcAppRuns
+    Push $1
+    Push $2
+    Push $3
+    StrCpy $2 0
+    StrCpy $3 0
+    ${Do}
+      Sleep 1000
+      IntOp $3 $3 + 1
+      nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
+      Pop $1
+      ${If} $1 == 0
+        StrCpy $0 1
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $0 0
+      ${If} $3 >= 600
+        ${ExitDo}
+      ${EndIf}
+      nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq consent.exe" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"consent.exe\""`
+      Pop $1
+      ${If} $1 == 0
+        StrCpy $2 0
+      ${Else}
+        IntOp $2 $2 + 1
+      ${EndIf}
+    ${LoopUntil} $2 >= 15
+    Pop $3
+    Pop $2
+    Pop $1
+  FunctionEnd
+
   Function GcFinishPre
     ${If} ${isUpdated}
       Call StartApp
-      ${If} $0 == "ok"
-      ${OrIf} $0 == "fallback"
+      Call GcAppRuns
+      ${If} $0 == 1
         Abort
       ${EndIf}
     ${EndIf}

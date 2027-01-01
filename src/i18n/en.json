@@ -1,7 +1,23 @@
 {
   "ui": {
+    "update": {
+      "confirm": "Then confirm the question of Windows, otherwise GateControl does not start again."
+    },
+    "start": {
+      "failed": "GateControl could not start",
+      "again": "Start GateControl again. If the error comes back, ask your administrator for help.",
+      "blockedLater": "Last time GateControl did not get as far as its window. That is why the kill switch only blocks now.",
+      "internet": {
+        "free": "The internet is not blocked.",
+        "required": "The internet stays blocked, because the kill switch is required.",
+        "unknown": "The internet may still be blocked. The next start lifts that."
+      }
+    },
     "tunnel": {
-      "offFailed": "The VPN could not be disconnected. Please try again."
+      "offFailed": "The VPN could not be disconnected. Please try again.",
+      "offBlocked": "Disconnected, internet blocked",
+      "oldAddressAdmin": "The VPN server does not answer. Its address may be out of date, and while the kill switch blocks, the new one cannot be found. Please ask your administrator for help.",
+      "signInPage": "On a Wi-Fi with a sign-in page: cancel, sign in there, then connect."
     },
     "killswitch": {
       "idle": "Kill switch on, not blocking now",
@@ -33,6 +49,7 @@
       "subConnecting": "This usually takes just a few seconds.",
       "subError": "The last connection attempt failed.",
       "subOffKs": "Kill switch active: internet is blocked until you connect.",
+      "subOffKsCancel": "Kill switch active: internet is blocked until you connect or cancel.",
       "tipAutoConnect": "Tip: automatic connect can be enabled in the settings.",
       "connectedSince": "Connected for"
     },

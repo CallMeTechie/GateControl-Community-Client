@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const base = require('@playwright/test');
+const { spawn } = require('child_process');
 const { _electron: electron } = require('@playwright/test');
 const { startMockServer, buildUpdateOffer } = require('./mock-server');
 
@@ -58,8 +59,8 @@ const test = base.test.extend({
   launchApp: async ({ mock, updateKey }, use, testInfo) => {
     const launched = [];
     /** `again`: the folder of an app that was closed, its settings are there; `state`: for app-hooks.js, from the first moment on;
-     *  `args`: for the app; `show: false`: the window stays as the app has it. */
-    await use(async ({ again = null, state = null, args: more = [], show = true } = {}) => {
+     *  `args`: for the app; `show: false`: the window stays as the app has it; `window: false`: the app ends before it has one. */
+    await use(async ({ again = null, state = null, args: more = [], show = true, window = true } = {}) => {
       const dir = again || testInfo.outputPath(`app-${launched.length}`);
       fs.mkdirSync(dir, { recursive: true });
       const caFile = path.join(dir, 'mock-ca.pem');
@@ -93,6 +94,8 @@ const test = base.test.extend({
 
       await app.context().tracing.start({ screenshots: true, snapshots: true });
 
+      if (!window) return { dir, exited, events: () => readEvents(dir) };
+
       const page = await app.firstWindow();
       entry.page = page;
       await page.waitForLoadState('domcontentloaded');
@@ -118,6 +121,12 @@ const test = base.test.extend({
         clickTrayItem: (pattern) => app.evaluate((_e, p) => globalThis.__gcE2E.clickTrayItem(p), pattern),
         /** Click on the last notification whose title/body/toast XML matches (see app-hooks). */
         clickToast: (pattern) => app.evaluate((_e, p) => globalThis.__gcE2E.clickToast(p), pattern),
+        /** Started a second time while this one runs: → its exit code. */
+        startAgain: (more = []) => new Promise((resolve, reject) => {
+          const second = spawn(app.process().spawnfile, [...args, ...more], { env, cwd: APP_ROOT, stdio: 'ignore' });
+          second.once('error', reject);
+          second.once('exit', resolve);
+        }),
         dropDownloadedUpdate: () => app.evaluate(() => globalThis.__gcE2E.dropDownloadedUpdate()),
       };
     });

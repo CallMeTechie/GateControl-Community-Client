@@ -28,15 +28,11 @@ on:
 permissions:
   contents: read
 
-env:
-  # Auth for transitive @callmetechie/gatecontrol-config-hash via GitHub Packages (.npmrc).
-  NODE_AUTH_TOKEN: ${{ secrets.GC_PAT }}
-
 jobs:
   update:
     name: Real update (released → A → B)
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20 # the builds, and at most 12 minutes of real-update.js (it ends by itself and says where it was)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -46,8 +42,12 @@ jobs:
       - name: Checkout pinned core (core.ref)
         shell: bash
         run: bash scripts/fetch-core.sh --link
+      # the only step that gets it: the builds and the started apps do not need it
       - name: Install dependencies
         shell: bash
+        env:
+          # Auth for transitive @callmetechie/gatecontrol-config-hash via GitHub Packages (.npmrc).
+          NODE_AUTH_TOKEN: ${{ secrets.GC_PAT }}
         run: npm install --no-audit --no-fund
       - name: The released app
         shell: bash
