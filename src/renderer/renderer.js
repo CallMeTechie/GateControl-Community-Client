@@ -363,6 +363,9 @@ function updateUI() {
 	// DNS-Schutz: the card notes that only a connected device is filtered
 	if (dnsConn !== connected) { dnsConn = connected; dnsView?.connection(); }
 
+	const turnsOff = ui === 'on' || ui === 'connecting';
+	if (turnsOff !== switchTurnsOff) { switchTurnsOff = turnsOff; switchSince = performance.now(); }
+
 	// Hero
 	el.hero.dataset.state = ui;
 	const btnText = el.connectBtn.querySelector('.connect-btn-text');
@@ -370,8 +373,8 @@ function updateUI() {
 	el.connectBtn.classList.toggle('connecting', ui === 'connecting');
 	el.heroProgress.hidden = ui !== 'connecting';
 	el.heroLogBtn.hidden = ui !== 'error';
-	// it did not work and the kill switch goes on blocking: cancelling lifts that, unless the policy prescribes it
-	el.heroCancelBtn.hidden = !(ui === 'error' && blocking && !policyState.locks.killSwitch);
+	// no VPN and the kill switch goes on blocking: cancelling lifts that, unless the policy prescribes the one or the other
+	el.heroCancelBtn.hidden = !((ui === 'error' || ui === 'off') && blocking && policyState.policy?.killSwitch !== 'required' && !policyState.locks.disconnect);
 	el.heroTip.hidden = !(ui === 'off' && !view.autoConnect);
 	el.heroError.hidden = ui !== 'error' || !state.error;
 
@@ -396,7 +399,7 @@ function updateUI() {
 		}
 	} else {
 		el.statusLabel.textContent = t('ui.hero.off');
-		el.heroSub.textContent = ks ? t('ui.hero.subOffKs') : t('ui.hero.subOff');
+		el.heroSub.textContent = blocking ? t('ui.hero.subOffKs') : t('ui.hero.subOff');
 		btnText.textContent = t('action.connect');
 	}
 
@@ -494,6 +497,14 @@ function renderOverviewHeader() {
 }
 
 // ── Connect Button ───────────────────────────────────────
+// What the button and the switch do changes under the pointer, between connecting and cancelling / disconnecting. The second
+// click of a double click, and one that comes right after the change, still meant what was there before.
+const SETTLE_MS = 700;
+let switchTurnsOff = null;
+let switchSince = 0;
+/** detail: 0 from the keyboard, 2 and more in a double click */
+const meant = (e) => e.detail === 0 || (e.detail === 1 && performance.now() - switchSince >= SETTLE_MS);
+
 /** Verbinden, trennen; solange verbunden oder neu verbunden wird: abbrechen. */
 async function toggleConnection() {
 	const ui = uiState();
@@ -505,9 +516,9 @@ async function toggleConnection() {
 	}
 }
 
-el.connectBtn.addEventListener('click', toggleConnection);
+el.connectBtn.addEventListener('click', (e) => { if (meant(e)) toggleConnection(); });
 el.heroCancelBtn.addEventListener('click', () => tunnel.disconnect());
-el.sideToggle.addEventListener('click', toggleConnection);
+el.sideToggle.addEventListener('click', (e) => { if (meant(e)) toggleConnection(); });
 $('#services-connect-btn').addEventListener('click', () => { if (uiState() !== 'connecting') toggleConnection(); });
 
 // ── Portal Button ────────────────────────────────────────

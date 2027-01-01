@@ -2,7 +2,8 @@
   "ui": {
     "tunnel": {
       "offFailed": "The VPN could not be disconnected. Please try again.",
-      "oldAddressAdmin": "The VPN server does not answer. Its address may be out of date, and the required kill switch blocks looking for the new one. Please ask your administrator for help.",
+      "offBlocked": "Disconnected, internet blocked",
+      "oldAddressAdmin": "The VPN server does not answer. Its address may be out of date, and while the kill switch blocks, the new one cannot be found. Please ask your administrator for help.",
       "signInPage": "On a Wi-Fi with a sign-in page: cancel, sign in there, then connect."
     },
     "killswitch": {

@@ -212,7 +212,7 @@ function updateTray(state) {
 
 	const statusText = state === 'connected' ? t('status.connected')
 		: state === 'connecting' ? t('status.connecting')
-		: t('status.disconnected');
+		: t(killSwitch?.enabled ? 'ui.tunnel.offBlocked' : 'status.disconnected');
 
 	let tooltip = `GateControl – ${statusText}`;
 	if (tunnelState.connected) {
@@ -270,7 +270,7 @@ function updateTray(state) {
 		...updateItems.top,
 		...(notifyItems.length ? [...notifyItems, { type: 'separator' }] : []),
 		{
-			label: state === 'connected' ? '⬤ ' + t('status.connected') : '○ ' + t('status.disconnected'),
+			label: `${state === 'connected' ? '⬤' : '○'} ${statusText}`,
 			enabled: false,
 		},
 		...((store.get('server.url', '') || tunnelState.endpoint) ? [{
@@ -288,8 +288,8 @@ function updateTray(state) {
 			enabled: !(state !== 'disconnected' && policyLocks().disconnect),
 			click: () => state === 'disconnected' ? connectTunnel() : disconnectTunnel({ byPerson: true }),
 		},
-		// Gescheitert, und der Kill-Switch sperrt weiter: Abbrechen hebt das auf, außer die Richtlinie schreibt ihn vor
-		...(state === 'disconnected' && killSwitch?.enabled && !policyLocks().killSwitch ? [{ label: t('action.cancel'), click: () => disconnectTunnel({ byPerson: true }) }] : []),
+		// Gescheitert, und der Kill-Switch sperrt weiter: Abbrechen hebt das auf
+		...(state === 'disconnected' && killSwitch?.enabled && cancelLifts() ? [{ label: t('action.cancel'), click: () => disconnectTunnel({ byPerson: true }) }] : []),
 		...(dnsItems.length ? [{ type: 'separator' }, ...dnsItems] : []),
 		{ type: 'separator' },
 		{
@@ -443,6 +443,9 @@ const autoConnect = createAutoConnect({ flow, handlers: connecting, wanted: () =
 // „Automatisch verbinden“ ausgeschaltet: Versuche, die nur deshalb laufen, enden
 store.onDidChange('tunnel.autoConnect', () => { if (autoConnect.wantsNoMore()) disconnectTunnel(); });
 
+// Der Server war vor dem Verbinden nicht erreichbar, etwa weil der Kill-Switch schon sperrt: nach dem Verbinden nachholen
+let configMissed = false;
+
 async function prepareConnect(run) {
 	log.info('Tunnel-Verbindung wird aufgebaut...');
 	connectionMonitor.stop();
@@ -452,13 +455,17 @@ async function prepareConnect(run) {
 	const serverUrl = store.get('server.url');
 	const apiKey = store.get('server.apiKey');
 
+	configMissed = false;
 	if (serverUrl && apiKey) {
 		let fetchedConfig = null;
 		try {
-			fetchedConfig = await run.step(() => apiClient.fetchConfig());
+			// Ohne jemanden davor und mit einer Konfiguration auf dem PC wird nicht lange gewartet
+			const timeout = run.auto && require('fs').existsSync(WG_CONFIG_FILE) ? 5000 : undefined;
+			fetchedConfig = await run.step(() => apiClient.fetchConfig({ timeout }));
 		} catch (err) {
 			run.check(); // getrennt: kein Fehler des Abrufs
 			log.warn('Config-Abruf fehlgeschlagen, nutze lokale Config:', err.message);
+			configMissed = true;
 		}
 		if (fetchedConfig) {
 			// Fail-closed: validate before overwriting the existing config.
@@ -505,6 +512,7 @@ async function tunnelConnected(run) {
 	if (shouldOpenPortal({ portalUrl, autoOpenPortal, connectedSince: since, lastOpenedSince: portalOpenedSince })) { portalOpenedSince = since; openPortalSafe(); }
 
 	connectionMonitor.start();
+	if (configMissed) checkConfigNow();
 
 	showNotification(t('notify.connected'), t('notify.connected'), { collapseKey: 'tunnel' });
 	log.info('Tunnel erfolgreich verbunden');
@@ -536,9 +544,9 @@ async function tunnelConnected(run) {
 	checkPeerExpiry();
 }
 
-/** Der VPN-Server antwortet nicht: warum vielleicht, und was hilft. Abbrechen hilft nur, wenn es die Sperre auch aufhebt. */
+/** Der VPN-Server antwortet nicht: warum vielleicht, und was hilft. */
 function noAnswerText() {
-	if (clientPolicy?.getPolicy().killSwitch === 'required') return t(onlyOldAddress ? 'ui.tunnel.oldAddressAdmin' : 'notify.noHandshake');
+	if (!cancelLifts()) return t(onlyOldAddress ? 'ui.tunnel.oldAddressAdmin' : 'notify.noHandshake');
 	return `${t(onlyOldAddress ? 'notify.oldAddress' : 'notify.noHandshake')} ${t('ui.tunnel.signInPage')}`;
 }
 
@@ -582,16 +590,22 @@ async function syncPeerDnsRules({ force = false } = {}) {
 	await system.names.update({ force });
 }
 
-/**
- * byPerson: im Fenster oder im Tray, nicht von der App selbst. Bricht die Person ein Verbinden ab, geht auch die Sperre auf,
- * außer die Richtlinie schreibt den Kill-Switch vor.
- */
+const killSwitchRequired = () => clientPolicy?.getPolicy().killSwitch === 'required';
+/** Hebt Abbrechen die Sperre auf, wenn kein VPN steht? Nicht, wenn die Richtlinie den Kill-Switch oder das VPN vorschreibt. */
+const cancelLifts = () => !killSwitchRequired() && !policyLocks().disconnect;
+/** Steht kein VPN, bleibt die vorgeschriebene Sperre bei jedem Trennen und Neustarten; Beenden und Update heben sie selbst auf. */
+const keepsBlock = () => !flow.up && killSwitchRequired();
+
+/** byPerson: im Fenster oder im Tray, nicht von der App selbst. */
 function disconnectTunnel({ byPerson = false } = {}) {
-	const keepBlock = byPerson && !flow.up && clientPolicy?.getPolicy().killSwitch === 'required';
+	const keepBlock = keepsBlock();
 	return flow.disconnect(() => takeTunnelDown({ keepBlock }), { byPerson }).catch((err) => { connectFailed(err, { aborted: false }); });
 }
 /** Trennen und neu verbinden, notfalls mit weiteren Versuchen; trennt inzwischen jemand, bleibt es dabei. */
-const restartTunnel = () => autoConnect.restart(() => takeTunnelDown());
+function restartTunnel() {
+	const keepBlock = keepsBlock();
+	return autoConnect.restart(() => takeTunnelDown({ keepBlock }));
+}
 
 async function takeTunnelDown({ keepBlock = false } = {}) {
 	log.info('Tunnel wird getrennt...');
@@ -892,8 +906,8 @@ function tunnelStatus() {
 	return tunnelState.connected ? 'connected' : 'disconnected';
 }
 
-function broadcastState(status, error = null) {
-	const state = {
+function connectionState(status, error = null) {
+	return {
 		status,
 		error,
 		connected: tunnelState.connected,
@@ -908,8 +922,10 @@ function broadcastState(status, error = null) {
 		blocking: killSwitch?.enabled === true, // the kill switch blocks now
 		rdpAllow: store.get('tunnel.rdpAllow', false),
 	};
+}
 
-	mainWindow?.webContents.send('tunnel-state', state);
+function broadcastState(status, error = null) {
+	mainWindow?.webContents.send('tunnel-state', connectionState(status, error));
 	// Push stream follows the tunnel (path "via", mode vpn_only); only an
 	// up/down change reconnects it, not the stats broadcasts.
 	notifications?.tunnelChanged(tunnelState.connected);
@@ -940,6 +956,11 @@ function checkConfigNow() {
 			}
 			if (validation.warnings && validation.warnings.length > 0) {
 				log.warn('Config update warnings: ' + validation.warnings.join(', '));
+			}
+			// Nach einem Start ohne Abruf kennt der Server unseren Stand nicht und schickt auch denselben noch einmal
+			if (newConfig === await wgService.readConfig(WG_CONFIG_FILE)) {
+				if (dnsRulesUsed && flow.up) await syncPeerDnsRules();
+				return;
 			}
 			log.info('Neue Konfiguration vom Server erhalten');
 			await wgService.writeConfig(WG_CONFIG_FILE, newConfig);
@@ -1176,10 +1197,14 @@ app.whenReady().then(async () => {
 
 	await initServices();
 
-	// Kill-Switch Cleanup: Reste eines Absturzes entfernen und die vorher
-	// gesicherte Firewall-Policy wiederherstellen (Tunnel ist nach dem
-	// Start nie aktiv; bei Einstellung "an" aktiviert connectTunnel ihn neu)
-	await recoverKillSwitch({ killSwitch, store, wgService, log });
+	// Verbindet die App gleich selbst und ist der Kill-Switch gewünscht, sperrt er schon jetzt, mit der vorhandenen
+	// Konfiguration. Reste eines Absturzes übernimmt er dabei, ohne dazwischen zu öffnen.
+	// Sonst: Reste entfernen und die vorher gesicherte Firewall-Policy wiederherstellen (nach dem Start steht nie ein Tunnel).
+	let blocked = false;
+	if (store.get('tunnel.killSwitch', false) && store.get('tunnel.autoConnect', true) && require('fs').existsSync(WG_CONFIG_FILE)) {
+		try { await killSwitch.enable(); blocked = true; } catch (err) { log.warn('Kill-switch at the start:', err.message); } // beim Verbinden noch einmal, dann wird es gesagt
+	}
+	if (!blocked) await recoverKillSwitch({ killSwitch, store, wgService, log });
 
 	// RDP Allow mit der Einstellung abgleichen: verwaiste Regel entfernen,
 	// aktive übernehmen bzw. wiederherstellen. Die alte gemeinsame Regel
@@ -1225,6 +1250,7 @@ app.whenReady().then(async () => {
 		// requireAdministrator: the Run key does not start elevated apps → Task Scheduler.
 		overrides: {
 			'tunnel:reconnect': () => restartTunnel(),
+			'tunnel:status': () => connectionState(tunnelStatus()),
 			'autostart:state': () => ({ available: autostartAvailable() }),
 			'autostart:set': async (_, enabled) => {
 				enabled = enabled === true;
@@ -1336,8 +1362,7 @@ app.whenReady().then(async () => {
 
 		if (configExists || hasServer) {
 			log.info('Auto-Connect aktiv, verbinde...');
-			const stops = flow.stops; // jemand trennt inzwischen: gar nicht erst anfangen
-			setTimeout(() => { if (flow.stops === stops) autoConnect.run().catch(() => {}); }, 2000);
+			autoConnect.run().catch(() => {});
 		} else {
 			log.info('Keine Konfiguration vorhanden, überspringe Auto-Connect');
 			showWindow();

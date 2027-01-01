@@ -410,7 +410,7 @@ describe('main.js notification wiring', () => {
 
 	it('tells the push client about tunnel up/down where tunnel-state is sent', () => {
 		const fn = MAIN_JS.slice(index('function broadcastState('), index('async function initServices('));
-		assert.match(fn, /webContents\.send\('tunnel-state', state\);\s*\/\/[^\n]*\n[^\n]*\n\s*notifications\?\.tunnelChanged\(tunnelState\.connected\);/);
+		assert.match(fn, /webContents\.send\('tunnel-state', connectionState\(status, error\)\);\s*\/\/[^\n]*\n[^\n]*\n\s*notifications\?\.tunnelChanged\(tunnelState\.connected\);/);
 	});
 
 	it('second-instance: toast button first, otherwise bring the window up', () => {

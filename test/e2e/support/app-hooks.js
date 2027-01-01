@@ -87,7 +87,7 @@ function install({ app, env }) {
   const coreFile = (p) => require.resolve(`@gatecontrol/client-core/${p}`, { paths: [APP_ROOT] });
 
   class FakeWireGuardService {
-    constructor() { this.connected = false; }
+    constructor() { this.connected = false; state.wg = this; }
     async writeConfig(configPath, content) {
       await fs.promises.mkdir(path.dirname(configPath), { recursive: true });
       await fs.promises.writeFile(configPath, content, { mode: 0o600 });
@@ -113,11 +113,12 @@ function install({ app, env }) {
     async isInstalled() { return true; }
     async getVersion() { return 'e2e-stub'; }
     // state.noHandshake: the tunnel is there, the other end does not answer
-    async getStats() { record('wg.stats'); return this.connected && state.noHandshake ? { connected: true, handshake: 0, handshakeTimestamp: 0, rxBytes: 0, txBytes: 0 } : this.connected ? { connected: true, handshake: Date.now(), handshakeTimestamp: Math.floor(Date.now() / 1000), rxBytes: 0, txBytes: 0 } : null; }
+    // state.answersTo: only with this in the configuration
+    async getStats() { record('wg.stats'); return this.connected && (state.noHandshake || (state.answersTo && !fs.readFileSync(path.join(dir, 'userData', 'wireguard', 'gatecontrol0.conf'), 'utf8').includes(state.answersTo))) ? { connected: true, handshake: 0, handshakeTimestamp: 0, rxBytes: 0, txBytes: 0 } : this.connected ? { connected: true, handshake: Date.now(), handshakeTimestamp: Math.floor(Date.now() / 1000), rxBytes: 0, txBytes: 0 } : null; }
   }
 
   class FakeKillSwitch {
-    constructor() { this.enabled = false; this.queue = Promise.resolve(); }
+    constructor() { this.enabled = false; this.queue = Promise.resolve(); state.killSwitch = this; }
     // one order after the other, as the real one
     serial(fn) { const run = this.queue.then(fn); this.queue = run.catch(() => {}); return run; }
     enable() {
@@ -167,6 +168,16 @@ function install({ app, env }) {
   stubModule(coreFile('src/system/server-address'), class { get onlyOld() { return state.onlyOldAddress === true; } });
   stubModule(coreFile('src/system/rdp-allow'), FakeRdpAllow);
   stubModule(coreFile('src/system/dns-policy'), FakeDnsPolicy);
+
+  // state.serverBehindBlock: the kill switch does not let the app through to the server (another address than the VPN's)
+  const { prototype: api } = require(coreFile('src/services/api-client'));
+  for (const name of ['fetchConfig', 'checkConfigUpdate']) {
+    const real = api[name];
+    api[name] = async function behindBlock(...args) {
+      if (state.serverBehindBlock && state.killSwitch?.enabled && !state.wg?.connected) { record('api.blocked', { name }); throw new Error('E2E: connect EACCES'); }
+      return real.apply(this, args);
+    };
+  }
 
   // ── The real monitor, its instance exposed: a test says that the connection was lost or the device disabled ──
   const monitorFile = coreFile('src/services/connection-monitor');
