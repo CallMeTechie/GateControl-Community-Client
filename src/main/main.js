@@ -608,9 +608,28 @@ function disconnectTunnel({ byPerson = false } = {}) {
 	return flow.disconnect(() => takeTunnelDown({ keepBlock }), { byPerson }).catch((err) => { connectFailed(err, { aborted: false }); });
 }
 /** Trennen und neu verbinden, notfalls mit weiteren Versuchen; trennt inzwischen jemand, bleibt es dabei. */
-function restartTunnel() {
-	const keepBlock = keepsBlock();
+async function restartTunnel({ configIsNew = false } = {}) {
+	let keepBlock = keepsBlock();
+	if (killSwitch.enabled && store.get('tunnel.killSwitch', false)) {
+		// Die Sperre bleibt zu: die neue Konfiguration holen, solange der bisherige Weg zum Server steht, dann den neuen
+		// VPN-Server durchlassen, erst dann den Tunnel wechseln.
+		const stops = flow.stops;
+		if (!configIsNew) await refreshConfig();
+		try { await killSwitch.enable(); } catch (err) { log.warn('Kill-switch before the restart:', err.message); }
+		if (flow.stops !== stops) return false; // inzwischen hat jemand getrennt
+		keepBlock = killSwitch.enabled;
+	}
 	return autoConnect.restart(() => takeTunnelDown({ keepBlock }));
+}
+
+/** Die Konfiguration vom Server auf den PC, wenn er antwortet und sie gilt. */
+async function refreshConfig() {
+	try {
+		const config = await apiClient.fetchConfig({ timeout: 5000 });
+		if (!config || !validateWgConfig(config).ok) return;
+		await wgService.writeConfig(WG_CONFIG_FILE, config);
+		rememberInternalDns();
+	} catch (err) { log.warn('Config-Abruf vor dem Neustart fehlgeschlagen:', err.message); }
 }
 
 async function takeTunnelDown({ keepBlock = false } = {}) {
@@ -976,7 +995,7 @@ function checkConfigNow() {
 			}
 			log.info('Neue Konfiguration vom Server erhalten');
 			await wgService.writeConfig(WG_CONFIG_FILE, newConfig);
-			if (flow.up) await restartTunnel(); // nicht, während jemand trennt
+			if (flow.up) await restartTunnel({ configIsNew: true }); // nicht, während jemand trennt
 		} catch (err) {
 			log.debug('Config-Poll fehlgeschlagen:', err.message);
 		}
@@ -1236,7 +1255,7 @@ function startIsOver() {
 app.whenReady().then(async () => {
 	app.setAppUserModelId('GateControl Client');
 	log.info('GateControl Client wird gestartet...');
-	beforeUpdate = afterUpdate.take(store, process.argv);
+	beforeUpdate = afterUpdate.look(store, process.argv); // verworfen, sobald das Fenster steht
 
 	await startGuard.must('Dienste', initServices);
 
@@ -1246,10 +1265,12 @@ app.whenReady().then(async () => {
 	// Kam der letzte Start danach nicht bis zum Fenster, kommt diesmal erst das Fenster.
 	let blocked = false;
 	let windowFirst = false;
-	if (store.get('tunnel.killSwitch', false) && connectsAtStart() && require('fs').existsSync(WG_CONFIG_FILE)) {
+	// Auch ohne zu verbinden: Vor dem Update war vorgeschrieben gesperrt, und die Person hatte abgebrochen.
+	const stayedBlocked = killSwitchRequired() && beforeUpdate?.blocking === true;
+	if (store.get('tunnel.killSwitch', false) && (connectsAtStart() || stayedBlocked) && require('fs').existsSync(WG_CONFIG_FILE)) {
 		windowFirst = !killSwitchRequired() && !startGuard.blocksNow(); // eine vorgeschriebene Sperre geht dafür nicht auf
-		// Gescheitert: beim Verbinden noch einmal, dann wird es gesagt
-		if (!windowFirst) blocked = await startGuard.step('Kill-Switch', () => killSwitch.enable()) !== 'failed';
+		// Gescheitert: beim Verbinden noch einmal, dann wird es gesagt. Was ein Absturz vorgeschrieben gesperrt ließ, bleibt zu.
+		if (!windowFirst) blocked = await startGuard.step('Kill-Switch', () => killSwitch.enable()) !== 'failed' || killSwitchRequired();
 	}
 	if (!blocked) await startGuard.step('Kill-Switch aufräumen', () => recoverKillSwitch({ killSwitch, store, wgService, log }));
 
@@ -1367,7 +1388,7 @@ app.whenReady().then(async () => {
 	// Fenster
 	createWindow();
 	const windowLoaded = new Promise((resolve) => { mainWindow.webContents.once('did-finish-load', resolve); });
-	windowLoaded.then(startIsOver);
+	windowLoaded.then(() => { startIsOver(); afterUpdate.forget(store); });
 
 	// Push stream (no-op while switched off or without a server).
 	notifications.start();

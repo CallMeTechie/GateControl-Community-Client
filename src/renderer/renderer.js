@@ -1339,7 +1339,7 @@ function renderUpdateCard() {
 		card.appendChild(head);
 
 		const text = document.createElement('p');
-		text.textContent = updateStatusText(st.mandatory ? `${requiredText(st)} ${t('update.requiredTunnelHint')}` : t('update.readyToInstall'));
+		text.textContent = updateStatusText(`${st.mandatory ? `${requiredText(st)} ${t('update.requiredTunnelHint')}` : t('update.readyToInstall')} ${t('ui.update.confirm')}`);
 		if (updateInstallError && !updateInstalling) text.className = 'update-error';
 		card.appendChild(text);
 
@@ -1381,7 +1381,7 @@ function renderUpdateCard() {
 		strong.textContent = t('update.required');
 		const desc = document.createElement('div');
 		desc.className = updateInstallError && !updateInstalling ? 'muted update-error' : 'muted';
-		desc.textContent = updateStatusText(`${requiredText(st)} ${t('update.requiredTunnelHint')}`);
+		desc.textContent = updateStatusText(`${requiredText(st)} ${t('update.requiredTunnelHint')} ${t('ui.update.confirm')}`);
 		body.appendChild(strong);
 		body.appendChild(desc);
 		notice.appendChild(body);
