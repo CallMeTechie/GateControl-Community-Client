@@ -28,7 +28,7 @@
 	const CHIPS = [5, 30, 60];
 	const LONG = 240;
 	const EXTEND = 30;
-	const BANNER_REASONS = ['profile', 'admins_only', 'internet_paused'];
+	const BANNER_REASONS = ['profile', 'admins_only', 'internet_paused', 'children'];
 	// trouble the app words itself (the answer, if any, is not from the plugin)
 	const OWN_ERRORS = ['network', 'timeout', 'rate_limited'];
 	const MIN = 60000;
