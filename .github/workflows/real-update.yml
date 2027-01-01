@@ -27,12 +27,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - shell: pwsh
-        run: ./test/e2e/like-a-pc.ps1
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: node test/e2e/real-update.js probe
+      - shell: pwsh
+        run: ./test/e2e/like-a-pc.ps1 -Try "$env:ProgramFiles\GateControl Community Client\GateControl Community Client.exe"
   update:
     if: false
     name: Real update (released → A → B)

@@ -6,6 +6,7 @@
   Only for a machine that is thrown away: sets a password for the current user, changes UAC and restarts the desktop.
   Afterwards $env:RUNNER_TEMP\as-person.ps1 <command line> starts something as a double click would.
 #>
+param([string]$Try = '')
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'only on a CI machine' }
 $me = $env:USERNAME
@@ -37,3 +38,18 @@ Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
 Person 'explorer.exe' '' | Out-Null
 Start-Sleep 8
 Write-Host "desktop: $((Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) in session $($_.SessionId)" }) -join ', ')"
+
+if ($Try) {
+  $name = [IO.Path]::GetFileNameWithoutExtension($Try)
+  foreach ($way in 'elevated by Windows', 'through the desktop') {
+    $log = Join-Path $env:RUNNER_TEMP "chromium-$($way.Length).txt"
+    if ($way -eq 'elevated by Windows') { Person 'cmd.exe' "/c start `"`" `"$Try`" --enable-logging=file --log-file=`"$log`"" | Out-Null }
+    else { Start-Process explorer.exe -ArgumentList "`"$Try`"" }
+    foreach ($i in 1..8) { Start-Sleep 2; $n = @(Get-Process $name -ErrorAction SilentlyContinue).Count; Write-Host "$way, $($i * 2) s: $n processes" }
+    if (Test-Path $log) { Get-Content $log | Select-String 'FATAL|ERROR|gpu' | Select-Object -Last 8 | ForEach-Object { Write-Host "  $_" } } else { Write-Host '  no log of Chromium' }
+    Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+  }
+  $main = Join-Path $env:APPDATA 'gatecontrol-client\logs\main.log'
+  if (Test-Path $main) { Get-Content $main -Tail 20 } else { Write-Host 'the app wrote no log' }
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-4) } -ErrorAction SilentlyContinue | Where-Object Id -in 1000, 1001 | Select-Object -First 2 | ForEach-Object { Write-Host "event: $($_.Message)" }
+}

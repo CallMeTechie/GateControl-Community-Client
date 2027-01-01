@@ -204,24 +204,10 @@ async function run() {
   say('done');
 }
 
-/** Does the released app run on this machine the way Windows starts it, without a switch – and if not, why? */
 async function probe() {
   const old = await released();
   execFileSync(old.file, ['/S'], { timeout: 180000 });
-  console.log(ps("whoami; (Get-Process -Id $PID).SessionId; query session; Get-Process explorer -ErrorAction SilentlyContinue | Select-Object Id, SessionId | Out-String; (Get-CimInstance Win32_VideoController).Name; [Environment]::UserInteractive; (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA"));
-  const out = (name) => path.join(TEMP, `probe-${name}.txt`);
-  const ways = {
-    desktop: () => ps("(New-Object -ComObject Shell.Application).Windows() | Out-Null; explorer.exe $env:GC_FILE", { GC_FILE: EXE }),
-    shell: () => spawn('explorer.exe', [EXE], { detached: true, stdio: 'ignore' }),
-  };
-  for (const [name, start] of Object.entries(ways)) {
-    try { start(); } catch (e) { say(`${name}: ${e.message.slice(0, 300)}`); continue; }
-    const seen = [];
-    for (let i = 0; i < 8; i++) { await sleep(2500); seen.push(processes().length); }
-    say(`${name}: processes ${seen.join(' ')}`);
-    if (fs.existsSync(out(name))) console.log(fs.readFileSync(out(name), 'utf8').split('\n').filter((l) => /FATAL|ERROR|gpu/i.test(l)).slice(-12).join('\n'));
-    await endApp().catch(() => {});
-  }
+  say(`${version()} is installed`);
 }
 
 function report() {
