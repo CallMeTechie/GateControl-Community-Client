@@ -171,14 +171,15 @@
 				const x = { for: defaultFor(p) };
 				out.push(card(`ask-${a.id}`, [
 					title(T('inbox', { name: a.name }), tag(T('open'), 'warn')),
-					el('ul', { class: 'dnsq-list' }, [row(a.domain, T('inbox_row', { time: a.at ? hm(a.at) : '–', device: a.device ? a.device.name : '–', list: listName(a.list) }), [])]),
-					el('div', { class: 'dnsq-btns' }, [longSelect(p, x.for, (v) => { x.for = v; }), btn(`yes-${a.id}`, T('allow'), () => change('answer', { id: a.id, allow: true, for: x.for }, T('allowed_done')), 'btn-pri'), btn(`no-${a.id}`, T('deny'), () => change('answer', { id: a.id, allow: false }, T('denied_done')))]),
+					el('ul', { class: 'dnsq-list' }, [row(a.domain, T('inbox_row', { time: a.at ? hm(a.at) : '–', device: a.device ? a.device.name : '–' }) + (a.list ? ` · ${T('blocked_by', { list: listName(a.list) })}` : ''), [a.danger ? tag(T('dangerous'), 'err') : null])]),
+					a.danger ? el('div', { class: 'dnsq-more t-err' }, [el('strong', { text: T('danger_title') }), desc(T('inbox_danger'))]) : a.can === 'allow' ? null : desc(T(a.can === 'wait' ? 'wait' : 'always_blocked')),
+					el('div', { class: 'dnsq-btns' }, [a.can === 'allow' ? longSelect(p, x.for, (v) => { x.for = v; }) : null, a.can !== 'allow' ? null : btn(`yes-${a.id}`, T('allow'), () => change('answer', { id: a.id, allow: true, for: x.for }, T('allowed_done')), 'btn-pri'), btn(`no-${a.id}`, T('deny'), () => change('answer', { id: a.id, allow: false }, T('denied_done')))]),
 					desc(T('inbox_hint', { name: a.name })),
 				]));
 			}
 			if (p.running.length) {
 				out.push(card('running', [title(T('running')), desc(T('running_hint')), el('ul', { class: 'dnsq-list' }, p.running.map((g) => runningRow(g, true))),
-					S.fresh ? el('p', { class: 'dnsq-tip', role: 'status' }, [el('strong', { text: T('reload_title') }), el('span', { text: ` ${T('reload')}` })]) : null]));
+					S.fresh ? el('p', { class: 'dnsq-tip', role: 'status' }, [el('strong', { text: `${T('reload_title')}.` }), el('span', { text: ` ${T('reload')}` })]) : null]));
 			}
 			if (p.mode || p.reason === 'profile' || p.reason === 'children') {
 				const kids = [title(T('title'))];
@@ -192,7 +193,8 @@
 							const isOpen = !!S.open && S.open.key === key;
 							const open = () => { S.open = { key, domain: e.domain, can: e.can }; render(); };
 							let end = [];
-							if (e.asked === 'open') end = [tag(T('state_open'), 'warn')];
+							if (!e.danger && p.running.some((g) => e.domain === g.domain || e.domain.endsWith(`.${g.domain}`))) end = [tag(T('state_allowed'), 'ok')];
+							else if (e.asked === 'open') end = [tag(T('state_open'), 'warn')];
 							else if (e.danger) end = [tag(T('dangerous'), 'err'), btn(key, T(e.can === 'danger' ? 'anyway' : 'why'), open)];
 							else if (e.can === 'allow' || e.can === 'ask') end = [btn(key, T(e.can), open)];
 							return [row(e.domain, `${agoText(e.agoSeconds)} · ${listName(e.list)}`, isOpen ? [] : end, { 'data-recent': e.domain }), isOpen ? detail(p, S.open) : null];

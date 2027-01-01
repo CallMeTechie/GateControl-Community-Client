@@ -384,6 +384,8 @@ test.describe('one page for a while', () => {
     await at(page, 'for').selectOption('15');
     await at(page, 'go').click();
     await expect.poll(() => sent(dns, 'POST', 'pages/allow').map((r) => r.body)).toEqual([{ domain: 'pay.shop.example', for: 15 }]);
+    await expect(page.locator(`${PAGES} [data-recent="pay.shop.example"]`)).toContainText(/erlaubt|allowed/);
+    await expect(at(page, 'recent:pay.shop.example')).toHaveCount(0);
     await expect(page.locator(`${PAGES} [data-card="running"]`)).toContainText(/noch 15 Minuten|15 minutes left/);
     await expect(page.locator(CARD)).toHaveAttribute('data-state', 'active');
     await at(page, 'end-1').click();
@@ -415,8 +417,15 @@ test.describe('one page for a while', () => {
     await expect(page.locator(`${PAGES} [data-card="asks"]`)).toContainText('spiele.example');
     expect(sent(dns, 'POST', 'pages/allow')).toEqual([]);
 
-    dns.pages = { mode: 'allow', recent: [], inbox: [{ id: 3, domain: 'spiele.example', list: 'ads', state: 'open', at: new Date().toISOString(), expiresAt: null, device: { peerId: 30, name: 'Mias Tablet' }, userId: 5, name: 'Mia', by: null, until: null }] };
+    dns.pages = { mode: 'allow', recent: [], inbox: [{ id: 3, domain: 'spiele.example', list: 'ads', state: 'open', at: new Date().toISOString(), expiresAt: null, device: { peerId: 30, name: 'Mias Tablet' }, userId: 5, name: 'Mia', by: null, until: null, can: 'no', danger: true }] };
     await refresh(page);
+    const q = page.locator(`${PAGES} [data-card="ask-3"]`);
+    await expect(q).toContainText(/Als gefährlich gemeldet|Reported as dangerous/);
+    await expect(at(page, 'yes-3')).toHaveCount(0);
+    dns.pages.inbox = [{ ...dns.pages.inbox[0], can: 'allow', danger: false, list: null }];
+    await refresh(page);
+    await expect(at(page, 'yes-3')).toBeVisible();
+    await expect(q).not.toContainText(/gesperrt durch|blocked by/);
     await at(page, 'no-3').click();
     await expect.poll(() => sent(dns, 'POST', 'pages/answer').map((r) => r.body)).toEqual([{ id: 3, allow: false }]);
     await expect(page.locator(`${PAGES} [data-card="ask-3"]`)).toHaveCount(0);
