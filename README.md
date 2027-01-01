@@ -204,6 +204,8 @@ Alle Regeln tragen den Prefix `GateControl_Community_KS_` (der Pro Client nutzt 
 
 **Einstellung und Wirkung sind zweierlei.** Die Einstellung sagt, was die Person will. Ob die Firewall gerade sperrt, steht in der Statusleiste. Beim Trennen, Neuverbinden, Aktualisieren und Beenden hebt die App die Sperre auf, die Einstellung bleibt. Gelingt das Aus- oder Einschalten nicht ganz, sagt eine Mitteilung, ob noch gesperrt wird.
 
+**Verbunden heißt gesperrt.** Ist der Kill-Switch eingestellt und sperrt nicht, gilt das Verbinden als gescheitert, und der Tunnel wird wieder geschlossen. Trennen gilt immer: Es beendet auch ein Verbinden oder Neuverbinden, das gerade läuft.
+
 **Pro und Community gleichzeitig:** Beide Apps nutzen dieselbe Grundeinstellung der Windows-Firewall. Schaltet die eine ihren Kill-Switch aus, sperrt auch der andere nicht mehr, bis er erneut eingeschaltet wird.
 
 **Eigene Sperre für ausgehende Verbindungen:** Wer sie in der Windows-Firewall selbst eingerichtet hat, bekommt sie nach dem Ausschalten zurück. Ausnahme: Sind beim Einschalten noch Kill-Switch-Regeln der anderen App da, hält GateControl die Sperre für deren Rest und lässt ausgehende Verbindungen danach zu.

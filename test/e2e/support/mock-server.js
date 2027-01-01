@@ -118,6 +118,7 @@ async function startMockServer() {
   let vault = null; // support/vault-mock.js, null = no Vault plugin
   let dns = null; // support/dns-mock.js, null = a server before the DNS protection (permissions without `vpnDns`)
   let signin = null; // support/signin-mock.js, null = server before company sign-in (404)
+  let heldConfig = null; // holdConfig(): GET config waits for release(), then 503
   const acks = [];
   const prefs = [];
   let geocode = {
@@ -177,6 +178,12 @@ async function startMockServer() {
 
       if (!url.pathname.startsWith('/api/v1/client/')) return json(404, { ok: false });
       const route = url.pathname.slice('/api/v1/client/'.length);
+
+      if (route === 'config' && heldConfig) {
+        heldConfig.asked();
+        heldConfig.gate.then(() => json(503, { ok: false }));
+        return undefined;
+      }
 
       if (route === 'push' || route.startsWith('push/')) {
         if (req.headers['x-api-token'] !== API_TOKEN) return json(401, { ok: false, error: 'unauthorized' });
@@ -360,6 +367,14 @@ async function startMockServer() {
     },
     /** Sends `event: control` (no id) to the open streams, e.g. { type: 'policy_changed', policy_version: 2 }. */
     pushControl(c) { for (const res of streams) sse(res, 'control', c); },
+    /** GET config waits until release() (then 503: the app takes what it has); `arrived` resolves when it is asked. */
+    holdConfig() {
+      const h = {};
+      h.arrived = new Promise((r) => { h.asked = r; });
+      h.gate = new Promise((r) => { h.release = () => { heldConfig = null; r(); }; });
+      heldConfig = h;
+      return h;
+    },
     acks: () => acks.slice(),
     /** Canned Nominatim answers: { search: [results], reverse: result }. */
     setGeocode(g) { geocode = { ...geocode, ...g }; },

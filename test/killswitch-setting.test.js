@@ -36,6 +36,17 @@ describe('the person turns the kill switch on or off', () => {
     assert.deepEqual(await switchKillSwitch({ ...off, enabled: false }), { failed: false, wanted: false, blocking: false, notice: null });
   });
 
+  it('the setting changes before the firewall does: a connect under way asks for it', async () => {
+    for (const enabled of [true, false]) {
+      const s = setup({ wanted: !enabled, enabled: !enabled });
+      let seen = null;
+      const order = async () => { seen = s.wanted(); s.killSwitch.enabled = enabled; };
+      s.killSwitch.enable = order; s.killSwitch.disable = order;
+      await switchKillSwitch({ ...s, enabled });
+      assert.deepEqual([seen, s.sets], [enabled, [enabled]]);
+    }
+  });
+
   it('off did not work completely: the setting follows what is so', async () => {
     const open = setup({ wanted: true, enabled: true, after: false });
     assert.deepEqual(await switchKillSwitch({ ...open, enabled: false }), { failed: true, wanted: false, blocking: false, notice: 'ui.killswitch.offFailedOpen' });
@@ -71,7 +82,7 @@ describe('the app lifts the block for a while', () => {
     const main = read('src', 'main', 'main.js');
     assert.doesNotMatch(main, /store\.set\('tunnel\.killSwitch'/);
     const body = (name) => main.slice(main.indexOf(`async function ${name}(`), main.indexOf('\n}\n', main.indexOf(`async function ${name}(`)));
-    assert.match(body('disconnectTunnel'), /await liftKillSwitch\(/);
+    assert.match(body('takeTunnelDown'), /\['kill switch', async \(\) => \{ ks = await liftKillSwitch\(/, 'always, not only when it counts as on');
     assert.match(body('toggleKillSwitch'), /await switchKillSwitch\(/);
     assert.match(main, /blocking: killSwitch(?:Svc)?\?\.enabled === true/);
   });

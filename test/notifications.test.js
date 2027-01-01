@@ -427,7 +427,7 @@ describe('main.js notification wiring', () => {
 		assert.match(check, /if \(configCheck\) return configCheck;/);
 		assert.match(check, /validateWgConfig\(newConfig\)/);
 		assert.match(check, /if \(!validation\.ok\) \{[^}]*return;/);
-		assert.match(check, /await disconnectTunnel\(\);\s*await connectTunnel\(\);/);
+		assert.match(check, /await restartTunnel\(\);/);
 		const poll = MAIN_JS.slice(index('function scheduleConfigPoll()'), index('function scheduleConfigPoll()') + 500);
 		assert.match(poll, /control\.relaxedInterval\('config', normal\)/);
 		assert.match(MAIN_JS, /if \(store\.get\('server\.url', ''\)\) scheduleConfigPoll\(\);/);
