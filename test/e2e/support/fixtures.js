@@ -57,8 +57,10 @@ const test = base.test.extend({
 
   launchApp: async ({ mock, updateKey }, use, testInfo) => {
     const launched = [];
-    await use(async () => {
-      const dir = testInfo.outputPath(`app-${launched.length}`);
+    /** `again`: the folder of an app that was closed, its settings are there; `state`: for app-hooks.js, from the first moment on;
+     *  `args`: for the app; `show: false`: the window stays as the app has it. */
+    await use(async ({ again = null, state = null, args: more = [], show = true } = {}) => {
+      const dir = again || testInfo.outputPath(`app-${launched.length}`);
       fs.mkdirSync(dir, { recursive: true });
       const caFile = path.join(dir, 'mock-ca.pem');
       fs.writeFileSync(caFile, mock.caPem);
@@ -70,16 +72,18 @@ const test = base.test.extend({
         GC_E2E_CA: caFile,
         GC_E2E_UPDATE_PUBKEY: updateKey.pubFile,
         GC_E2E_MAP_URL: mock.url,
+        GC_E2E_STATE: JSON.stringify(state || {}),
         ELECTRON_ENABLE_LOGGING: '1',
       };
       delete env.ELECTRON_RUN_AS_NODE;
 
       const args = [APP_ROOT];
       if (process.platform === 'linux') args.push('--no-sandbox');
+      args.push(...more);
       const app = await electron.launch({ args, env, cwd: APP_ROOT, timeout: 60000 });
 
       const logFile = path.join(dir, 'main-process.log');
-      const logStream = fs.createWriteStream(logFile);
+      const logStream = fs.createWriteStream(logFile, { flags: 'a' });
       app.process().stdout.on('data', (d) => logStream.write(d));
       app.process().stderr.on('data', (d) => logStream.write(d));
 
@@ -93,7 +97,7 @@ const test = base.test.extend({
       entry.page = page;
       await page.waitForLoadState('domcontentloaded');
       // Start minimized is the default — open the window like the tray does.
-      await app.evaluate(({ BrowserWindow }) => {
+      if (show) await app.evaluate(({ BrowserWindow }) => {
         const w = BrowserWindow.getAllWindows()[0];
         w.show();
         w.focus();

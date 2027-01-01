@@ -8,7 +8,9 @@
 //
 //   1. the released app is installed and runs; the installer of A is started the way that app does it → A runs, one process,
 //      the settings are there
-//   2. A finds B at a test server (https, signed manifest), loads it into its folder, checks it, starts it → B runs, the same
+//   2. A finds B at a test server (https, signed manifest), loads it into its folder, checks it, starts it → B runs, the same,
+//      with its window and without the VPN, as A was
+//   3. the installer of B by hand → its last page waits for the person
 //
 // The window is driven through Chromium's own debugging port. Two things differ from a release, both only in the test builds: the public
 // key, and the fuse that lets NODE_EXTRA_CA_CERTS name the certificate of the test server.
@@ -99,22 +101,26 @@ async function open() {
 }
 const settings = (page) => page.evaluate(() => window.gatecontrol.config.getAll());
 
-/** After an installer was started: the new version is there and runs, once. */
-async function arrived(want, before) {
+/** The installer has put its files there. page: somebody has to press the button on its last page; otherwise nothing is pressed. */
+async function arrived(want, before, { page = false } = {}) {
   await until(`the files are those of ${want}`, () => version() === want, 180000);
-  // its last page: „run“ is ticked, somebody has to press the button
-  const button = await until('the installer shows its last page', () => { const t = installerButton(); return t && /finish|fertig/i.test(t) && t; }, 120000);
-  must(mains().length === 0, `the files are those of ${want}; „${button}“ is waiting, nothing runs`);
-  installerButton(true);
+  if (page) {
+    const button = await until('the installer shows its last page', () => { const t = installerButton(); return t && /finish|fertig/i.test(t) && t; }, 120000);
+    await sleep(5000);
+    must(mains().length === 0, `„${button}“ is waiting, nothing runs`);
+    installerButton(true);
+  }
+  const running = await until('the app was started by the installer', () => { const m = mains(); return m.length && m; }, 120000);
   await until('no installer is left', () => installers().length === 0, 60000);
-  const running = await until('the app was started again by the installer', () => { const m = mains(); return m.length && m; }, 60000);
-  must(running.every((p) => !before.includes(p.pid)), 'it is a new process');
-  say(`     ${running.map((p) => p.line).join(' | ')}`);
+  must(running.every((p) => !before.includes(p.pid)), `${want} runs, the installer has ended${page ? '' : ' by itself'}`);
+  must(running[0].line.includes('--updated') === !page, running.map((p) => p.line).join(' | '));
   await sleep(20000);
   const later = mains();
   must(later.length === 1, `after 20 s exactly one runs (${later.length})`);
   must(later[0].pid === running[0].pid, 'it is still the same one');
 }
+/** Does the app show a window? */
+const visible = () => ps('(Get-Process -Id $env:GC_PID).MainWindowHandle', { GC_PID: String(mains()[0].pid) }) !== '0';
 
 function only(dir, re) {
   const f = fs.readdirSync(path.join(ROOT, dir)).filter((n) => re.test(n));
@@ -180,6 +186,13 @@ async function run() {
   const now = await settings(second.page);
   must(now.app.theme === 'light' && now.app.checkInterval === 47 && now.tunnel.autoConnect === false, `${A} has the settings of ${old.version}`);
   await setupWithApiKey(second.page, mock);
+  // the other way round than it is now: after the update the state counts, not the settings
+  await second.page.evaluate(async () => {
+    await window.gatecontrol.config.set('app.startMinimized', true);
+    await window.gatecontrol.config.set('tunnel.autoConnect', true);
+    await window.gatecontrol.tunnel.disconnect();
+  });
+  must(visible(), `${A} shows its window, its VPN is off`);
   const manifest = fs.readFileSync(path.join(ROOT, 'dist-b', 'update-manifest.json'), 'utf8');
   const signature = fs.readFileSync(path.join(ROOT, 'dist-b', 'update-manifest.json.sig'), 'utf8').trim();
   const offer = JSON.parse(manifest);
@@ -197,14 +210,31 @@ async function run() {
   await updateInstallButton(second.page).click();
   say('„Installieren“ was clicked');
   await until(`${A} has ended by itself`, () => mains().every((p) => !pids.includes(p.pid)), 60000);
+  const lines = log().length;
   await arrived(B, pids);
+  must(visible(), `${B} shows its window again`);
+  must(!/Auto-Connect aktiv/.test(log().slice(lines)), `${B} leaves the VPN off`);
   await endApp();
   const third = await open();
   const last = await settings(third.page);
   must(last.app.theme === 'light' && last.app.checkInterval === 47 && last.server.url === mock.url, `${B} has all settings, also the server`);
   await endApp();
+
+  // ── 3. by hand: the last page stays ──
+  asPerson(installerOf('dist-b'));
+  await arrived(B, [], { page: true });
+  must(!visible(), 'an ordinary start: in the background, as the settings say');
+  await endApp();
   await mock.close();
   say('done');
+}
+
+function log() {
+  for (const d of ['gatecontrol-client', 'gatecontrol-client-pro']) {
+    const f = path.join(process.env.APPDATA || '', d, 'logs', 'main.log');
+    if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8');
+  }
+  return '';
 }
 
 function report() {
@@ -212,10 +242,7 @@ function report() {
   show('version', () => version());
   show('processes', () => JSON.stringify(processes(), null, 1));
   show('installers', () => JSON.stringify(installers()));
-  for (const d of ['gatecontrol-client', 'gatecontrol-client-pro']) {
-    const f = path.join(process.env.APPDATA || '', d, 'logs', 'main.log');
-    if (fs.existsSync(f)) show('main.log', () => fs.readFileSync(f, 'utf8').split('\n').slice(-60).join('\n'));
-  }
+  show('main.log', () => log().split('\n').slice(-60).join('\n'));
   show('events', () => ps("Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Where-Object { $_.Id -in 1000,1001 } | Select-Object -First 4 | ForEach-Object { $_.Message }"));
 }
 

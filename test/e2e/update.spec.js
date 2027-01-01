@@ -79,6 +79,43 @@ test.describe('signed auto-update', () => {
     expectInstallerLaunched(events(), offer);
   });
 
+  // The installer starts the app again (--updated): as it was, whatever the settings say about an ordinary start.
+  for (const was of [
+    { connected: true, hidden: true, settings: { 'tunnel.autoConnect': false, 'app.startMinimized': false } },
+    { connected: false, hidden: false, settings: { 'tunnel.autoConnect': true, 'app.startMinimized': true } },
+  ]) {
+    test(`after the update the app is back: VPN ${was.connected ? 'on' : 'off'}, window ${was.hidden ? 'hidden' : 'open'}`, async ({ launchApp, mock, offerUpdate }) => {
+      test.setTimeout(120000);
+      offerUpdate('valid');
+      const one = await launchApp({ state: { tunnel: 'works' } });
+      await setupWithApiKey(one.page, mock);
+      await one.page.evaluate(async ([settings, on]) => {
+        for (const [k, v] of Object.entries(settings)) await window.gatecontrol.config.set(k, v);
+        await window.gatecontrol.killSwitch.toggle(true);
+        await window.gatecontrol.tunnel[on ? 'connect' : 'disconnect']();
+      }, [was.settings, was.connected]);
+      const status = (page) => page.evaluate(() => window.gatecontrol.tunnel.getStatus());
+      await expect.poll(async () => (await status(one.page)).connected).toBe(was.connected);
+      await one.runScheduledUpdateCheck();
+      if (was.hidden) await one.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
+      expect(await one.clickTrayItem(escapeRegExp(OFFERED_VERSION))).toBe(true);
+      await expectQuit(one.exited);
+
+      const visible = (app) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
+      const two = await launchApp({ again: one.dir, state: { tunnel: 'works' }, args: ['--updated'], show: false });
+      await two.page.waitForTimeout(6000); // connecting by itself starts after 2 s
+      expect(await visible(two.app)).toBe(!was.hidden);
+      expect(await status(two.page)).toMatchObject({ connected: was.connected, blocking: was.connected });
+      await two.app.close();
+
+      // once only: the next start is an ordinary one
+      const three = await launchApp({ again: one.dir, state: { tunnel: 'works' }, args: ['--updated'], show: false });
+      await three.page.waitForTimeout(6000);
+      expect(await visible(three.app)).toBe(was.hidden);
+      expect((await status(three.page)).connected).toBe(!was.connected);
+    });
+  }
+
   // The installer does not start (spawn refused, shell fallback fails):
   // before, the app disconnected the VPN and nothing happened. Now the card
   // says why and the app keeps running.

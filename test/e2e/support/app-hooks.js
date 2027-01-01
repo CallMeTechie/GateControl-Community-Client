@@ -65,7 +65,7 @@ function install({ app, env }) {
   fs.mkdirSync(dir, { recursive: true });
 
   const eventsFile = path.join(dir, 'events.jsonl');
-  const state = { dir, events: [], trayMenu: null, updater: null, installerLaunch: 'ok' };
+  const state = { dir, events: [], trayMenu: null, updater: null, installerLaunch: 'ok', ...JSON.parse(env.GC_E2E_STATE || '{}') };
 
   function record(type, data = {}) {
     const event = { type, t: Date.now(), ...data };
