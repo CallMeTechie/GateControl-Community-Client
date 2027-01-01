@@ -58,7 +58,8 @@ const test = base.test.extend({
   launchApp: async ({ mock, updateKey }, use, testInfo) => {
     const launched = [];
     /** `again`: the folder of an app that was closed, its settings are there; `state`: for app-hooks.js, from the first moment on. */
-    await use(async ({ again = null, state = null } = {}) => {
+    /** `window: false`: the app ends before it has one. */
+    await use(async ({ again = null, state = null, window = true } = {}) => {
       const dir = again || testInfo.outputPath(`app-${launched.length}`);
       fs.mkdirSync(dir, { recursive: true });
       const caFile = path.join(dir, 'mock-ca.pem');
@@ -90,6 +91,8 @@ const test = base.test.extend({
       launched.push(entry);
 
       await app.context().tracing.start({ screenshots: true, snapshots: true });
+
+      if (!window) return { dir, exited, events: () => readEvents(dir) };
 
       const page = await app.firstWindow();
       entry.page = page;

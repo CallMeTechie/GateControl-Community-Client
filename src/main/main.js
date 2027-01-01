@@ -68,6 +68,7 @@ const { installWindowGuard, guardIpc } = require('@gatecontrol/client-core');
 const { autostartTask, windowsPaths } = require('@gatecontrol/client-core');
 const { createAutostart } = require('./autostart');
 const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
+const { createStartGuard } = require('./start-guard');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 // Schule (plugin gatecontrol-schule): WebUntis timetable (core services/school.js).
@@ -1194,32 +1195,58 @@ async function initServices() {
 	}
 }
 
+// ── Start ────────────────────────────────────────────────────
+const startGuard = createStartGuard({
+	store,
+	log,
+	free: async () => {
+		const policy = clientPolicy ? clientPolicy.getPolicy() : clientPolicyUtil.normalizePolicy(store.get('policy')?.policy);
+		if (policy.killSwitch === 'required') return 'required';
+		// Scheitern schon die Dienste, kann noch die Sperre eines Absturzes stehen
+		const ks = killSwitch || new KillSwitchControl(createSystem({ log, edition: 'community' }).killSwitch);
+		await ks.recoverStaleState({ keepActive: false });
+		await ks.disable();
+		return 'free';
+	},
+	tell: ({ err, internet }) => dialog.showErrorBox(t('ui.start.failed'), `${err.message}\n\n${t(`ui.start.internet.${internet}`)}\n\n${t('ui.start.again')}`),
+	end: () => app.exit(1),
+});
+const startBroke = (err) => { startGuard.fail(err instanceof Error ? err : new Error(String(err))); };
+process.on('uncaughtException', startBroke);
+/** Das Fenster ist da (oder jemand beendet die App): Ab jetzt ist zu sehen, was ist. */
+function startIsOver() {
+	startGuard.over();
+	process.off('uncaughtException', startBroke);
+}
+
 app.whenReady().then(async () => {
 	app.setAppUserModelId('GateControl Client');
 	log.info('GateControl Client wird gestartet...');
 
-	await initServices();
+	await startGuard.must('Dienste', initServices);
 
 	// Verbindet die App gleich selbst und ist der Kill-Switch gewünscht, sperrt er schon jetzt, mit der vorhandenen
 	// Konfiguration. Reste eines Absturzes übernimmt er dabei, ohne dazwischen zu öffnen.
 	// Sonst: Reste entfernen und die vorher gesicherte Firewall-Policy wiederherstellen (nach dem Start steht nie ein Tunnel).
+	// Kam der letzte Start danach nicht bis zum Fenster, kommt diesmal erst das Fenster.
 	let blocked = false;
+	let windowFirst = false;
 	if (store.get('tunnel.killSwitch', false) && store.get('tunnel.autoConnect', true) && require('fs').existsSync(WG_CONFIG_FILE)) {
-		try { await killSwitch.enable(); blocked = true; } catch (err) { log.warn('Kill-switch at the start:', err.message); } // beim Verbinden noch einmal, dann wird es gesagt
+		windowFirst = !startGuard.blocksNow();
+		// Gescheitert: beim Verbinden noch einmal, dann wird es gesagt
+		if (!windowFirst) blocked = await startGuard.step('Kill-Switch', () => killSwitch.enable()) !== 'failed';
 	}
-	if (!blocked) await recoverKillSwitch({ killSwitch, store, wgService, log });
+	if (!blocked) await startGuard.step('Kill-Switch aufräumen', () => recoverKillSwitch({ killSwitch, store, wgService, log }));
 
 	// RDP Allow mit der Einstellung abgleichen: verwaiste Regel entfernen,
 	// aktive übernehmen bzw. wiederherstellen. Die alte gemeinsame Regel
 	// GateControl_RDP_Allow_In_3389 entfernt der Core nur, wenn die
 	// Pro-Edition weder installiert ist noch läuft.
-	try {
+	await startGuard.step('RDP-Freigabe', async () => {
 		const rdpWanted = store.get('tunnel.rdpAllow', false);
 		const rdpActive = await rdpAllow.reconcile({ wanted: rdpWanted });
 		if (rdpWanted && !rdpActive) store.set('tunnel.rdpAllow', false);
-	} catch (err) {
-		log.debug('RDP Allow Cleanup:', err.message);
-	}
+	});
 
 	// Updater before the IPC handlers: update:check and the post-setup
 	// updater.configure() need it (started further below).
@@ -1324,6 +1351,8 @@ app.whenReady().then(async () => {
 
 	// Fenster
 	createWindow();
+	const windowLoaded = new Promise((resolve) => { mainWindow.webContents.once('did-finish-load', resolve); });
+	windowLoaded.then(startIsOver);
 
 	// Push stream (no-op while switched off or without a server).
 	notifications.start();
@@ -1365,6 +1394,11 @@ app.whenReady().then(async () => {
 
 		if (configExists || hasServer) {
 			log.info('Auto-Connect aktiv, verbinde...');
+			if (windowFirst) {
+				showWindow();
+				await startGuard.step('Fenster', () => windowLoaded);
+				showNotification(t('killswitch.label'), t('ui.start.blockedLater'), { force: true });
+			}
 			autoConnect.run().catch(() => {});
 		} else {
 			log.info('Keine Konfiguration vorhanden, überspringe Auto-Connect');
@@ -1403,7 +1437,7 @@ app.whenReady().then(async () => {
 	setAutostart(autostartOn).catch((err) => log.warn('Autostart sync failed:', err.message));
 
 	log.info('GateControl Client bereit');
-});
+}).catch(startBroke);
 
 // A second start (shortcut, autostart, or a toast button: <protocol>://notify/…)
 // only brings this instance to the front or performs the toast action.
@@ -1476,6 +1510,7 @@ async function quitApp() {
 
 app.on('before-quit', async () => {
 	app.isQuitting = true;
+	startIsOver();
 	// Quit without quitApp() (e.g. Windows shutdown): close the push stream too.
 	notifications?.stop();
 	chats?.stop();

@@ -124,6 +124,8 @@ function install({ app, env }) {
     enable() {
       return this.serial(async () => {
         record('killswitch.enable');
+        // state.killSwitchSilent: no answer, for as long as it takes
+        if (state.killSwitchSilent) await new Promise(() => {});
         // state.killSwitchSlow: ms it takes; state.killSwitchOpen: it is on and blocks nothing
         if (state.killSwitchSlow) await new Promise((r) => setTimeout(r, state.killSwitchSlow));
         // state.killSwitchRefused = 'open' | 'blocking': it cannot be turned on, and what is so then
@@ -179,10 +181,15 @@ function install({ app, env }) {
     };
   }
 
+  // state.startFails: after the kill switch, before the window
+  const ipcModule = require(coreFile('src/ipc/base-handlers'));
+  const realRegister = ipcModule.registerBaseHandlers;
+  ipcModule.registerBaseHandlers = (...args) => { if (state.startFails) throw new Error('E2E: the start fails'); return realRegister(...args); };
+
   // ── The real monitor, its instance exposed: a test says that the connection was lost or the device disabled ──
   const monitorFile = coreFile('src/services/connection-monitor');
   const RealMonitor = require(monitorFile);
-  stubModule(monitorFile, class E2EMonitor extends RealMonitor { constructor(opts) { super(opts); state.monitor = this; } });
+  stubModule(monitorFile, class E2EMonitor extends RealMonitor { constructor(opts) { if (state.servicesFail) throw new Error('E2E: the services fail'); super(opts); state.monitor = this; } });
 
   // ── Map tiles / addresses from the mock server, not OpenStreetMap ──
   const mapFile = coreFile('src/services/map-service');
@@ -274,6 +281,7 @@ function install({ app, env }) {
   const realShowMessageBox = dialog.showMessageBox.bind(dialog);
   state.dialogAnswers = [];
   state.dialogs = [];
+  dialog.showErrorBox = (title, content) => { record('dialog.error', { title, content, blocking: state.killSwitch?.enabled === true }); };
   dialog.showMessageBox = async (...args) => {
     if (!state.dialogAnswers.length) return realShowMessageBox(...args);
     const opts = args[args.length - 1] || {};

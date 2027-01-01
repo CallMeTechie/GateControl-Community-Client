@@ -403,6 +403,73 @@ test.describe('connect and disconnect', () => {
     await expect.poll(() => status(page), { timeout: 15000 }).toMatchObject({ connected: true, blocking: true });
   });
 
+  test('the start fails after the block: lifted, said, ended; the next one shows the window first and then blocks, the one after is as ever', async ({ launchApp, mock }) => {
+    test.setTimeout(120000);
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const run = async (o, n = one.events().length) => ({ ...await launchApp({ again: one.dir, ...o }), since: () => one.events().slice(n).map((e) => e.type).filter((t) => /^(killswitch|wg\.connect|dialog|app)/.test(t)) });
+
+    const broken = await run({ state: { tunnel: 'works', startFails: true }, window: false });
+    expect(await broken.exited).toBe(1);
+    expect(broken.since()).toEqual(['killswitch.enable', 'killswitch.recover', 'killswitch.disable', 'dialog.error']);
+    expect(one.events().at(-1)).toMatchObject({ blocking: false, content: expect.stringMatching(/Das Internet ist nicht gesperrt|The internet is not blocked/) });
+
+    const next = await run({ state: { tunnel: 'works' } });
+    await expect.poll(() => status(next.page), { timeout: 20000 }).toMatchObject({ connected: true, blocking: true });
+    expect(next.since()[0]).toBe('killswitch.recover');
+    expect(await toasts(next.app)).toMatch(/erst jetzt|only blocks now/);
+    await next.app.close();
+
+    const last = await run({ state: { tunnel: 'works' } });
+    await expect.poll(() => status(last.page), { timeout: 20000 }).toMatchObject({ connected: true, blocking: true });
+    expect(last.since()[0]).toBe('killswitch.enable');
+    expect(await toasts(last.app)).not.toMatch(/erst jetzt|only blocks now/);
+  });
+
+  test('the start fails and the policy prescribes the kill switch: it stays blocked, and that is said', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock);
+    mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false }, 'e2e0000000000061');
+    await one.page.evaluate(() => window.gatecontrol.policy.refresh());
+    await one.app.close();
+    const broken = await launchApp({ again: one.dir, state: { startFails: true }, window: false });
+    expect(await broken.exited).toBe(1);
+    expect(one.events().at(-1)).toMatchObject({ type: 'dialog.error', blocking: true, content: expect.stringMatching(/vorgeschrieben|required/) });
+  });
+
+  test('the services do not even start: what a crash left blocked is lifted, and it is said', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const seen = one.events().length;
+    const broken = await launchApp({ again: one.dir, state: { servicesFail: true }, window: false });
+    expect(await broken.exited).toBe(1);
+    expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|dialog)/.test(t))).toEqual(['killswitch.recover', 'killswitch.disable', 'dialog.error']);
+  });
+
+  test('the firewall does not answer at the start: the window comes all the same', async ({ launchApp, mock }) => {
+    test.setTimeout(90000);
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const { page } = await launchApp({ again: one.dir, state: { tunnel: 'works', killSwitchSilent: true } });
+    await expect(page.locator('#connect-btn')).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/, { timeout: 10000 });
+  });
+
+  test('a key held down counts once', async ({ launchApp, mock }) => {
+    const { app, page, events } = await ready(launchApp, mock);
+    await page.locator('.nav-btn[data-page="status"]').click();
+    await set(app, { noHandshake: true });
+    for (const where of ['#connect-btn', '#side-conn-toggle']) {
+      const before = count(events, 'wg.disconnect');
+      await page.locator(where).focus();
+      for (let i = 0; i < 8; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(60); }
+      await page.keyboard.up('Enter');
+      await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
+      expect(count(events, 'wg.disconnect')).toBe(before);
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
+    }
+  });
+
   test('the configuration on the PC is out of date and the server is behind the block: cancel and connect brings the new one', async ({ launchApp, mock }) => {
     const one = await up(launchApp, mock, { killSwitch: true });
     await one.app.close();

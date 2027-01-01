@@ -374,7 +374,9 @@ function updateUI() {
 	el.heroProgress.hidden = ui !== 'connecting';
 	el.heroLogBtn.hidden = ui !== 'error';
 	// no VPN and the kill switch goes on blocking: cancelling lifts that, unless the policy prescribes the one or the other
-	el.heroCancelBtn.hidden = !((ui === 'error' || ui === 'off') && blocking && policyState.policy?.killSwitch !== 'required' && !policyState.locks.disconnect);
+	const cancelLifts = policyState.policy?.killSwitch !== 'required' && !policyState.locks.disconnect;
+	el.heroCancelBtn.hidden = !((ui === 'error' || ui === 'off') && blocking && cancelLifts);
+	const blockedText = () => t(cancelLifts ? 'ui.hero.subOffKsCancel' : 'ui.hero.subOffKs');
 	el.heroTip.hidden = !(ui === 'off' && !view.autoConnect);
 	el.heroError.hidden = ui !== 'error' || !state.error;
 
@@ -388,7 +390,7 @@ function updateUI() {
 		btnText.textContent = t('action.cancel');
 	} else if (ui === 'error') {
 		el.statusLabel.textContent = t('ui.hero.error');
-		el.heroSub.textContent = blocking ? t('ui.hero.subOffKs') : t('ui.hero.subError');
+		el.heroSub.textContent = blocking ? blockedText() : t('ui.hero.subError');
 		btnText.textContent = t('ui.hero.retry');
 		el.heroError.textContent = '';
 		if (state.error) {
@@ -399,7 +401,7 @@ function updateUI() {
 		}
 	} else {
 		el.statusLabel.textContent = t('ui.hero.off');
-		el.heroSub.textContent = blocking ? t('ui.hero.subOffKs') : t('ui.hero.subOff');
+		el.heroSub.textContent = blocking ? blockedText() : t('ui.hero.subOff');
 		btnText.textContent = t('action.connect');
 	}
 
@@ -503,6 +505,7 @@ const SETTLE_MS = 700;
 let switchTurnsOff = null;
 let switchSince = 0;
 /** detail: 0 from the keyboard, 2 and more in a double click */
+for (const el2 of [el.connectBtn, el.sideToggle]) el2.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); }); // a key held down counts once
 const meant = (e) => e.detail === 0 || (e.detail === 1 && performance.now() - switchSince >= SETTLE_MS);
 
 /** Verbinden, trennen; solange verbunden oder neu verbunden wird: abbrechen. */
