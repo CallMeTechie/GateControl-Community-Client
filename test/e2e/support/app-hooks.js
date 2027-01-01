@@ -334,6 +334,15 @@ function install({ app, env }) {
     return true;
   };
 
+  // the connection to the server as the app has it (state.apiClient)
+  const RealApiClient = require(coreFile('src/services/api-client'));
+  const createClient = RealApiClient.prototype._createClient;
+  RealApiClient.prototype._createClient = function (...a) { state.apiClient = this; return createClient.apply(this, a); };
+
+  const RealMessenger = require(coreFile('src/services/messenger'));
+  const startChats = RealMessenger.prototype.start;
+  RealMessenger.prototype.start = function (...x) { state.messenger = this; return startChats.apply(this, x); };
+
   globalThis.__gcE2E = state;
   record('e2e.installed', { pid: process.pid });
   return state;

@@ -955,6 +955,11 @@ function installUpdateFromToast() {
 	installUpdateFromTray({ ignoreBusy: true });
 }
 
+/** What was not sent when another server or token was set up: how many, never what. */
+function notifyDropped(kind, count) {
+	showNotification(t('ui.unsent.title'), t(`ui.unsent.${kind}${count === 1 ? 'One' : ''}`, { n: count }), { collapseKey: `unsent-${kind}`, force: true });
+}
+
 // ── IPC ──────────────────────────────────────────────────────
 /** Was das Fenster zeigt, wenn sich etwas anderes geändert hat: Ein laufendes Verbinden ist nicht „getrennt“. */
 function tunnelStatus() {
@@ -978,6 +983,7 @@ function connectionState(status, error = null) {
 		killSwitch: store.get('tunnel.killSwitch', false),
 		blocking: killSwitch?.enabled === true, // the kill switch blocks now
 		rdpAllow: store.get('tunnel.rdpAllow', false),
+		redirectedTo: apiClient?.redirectedTo || null, // the server sends the app to another address, and it does not follow
 	};
 }
 
@@ -1075,8 +1081,12 @@ async function initServices() {
 		store.get('server.apiKey', ''),
 		log,
 		store.get('server.peerId', '') || null,
-		{ clientVersion: require('../../package.json').version, clientType: 'community' }
+		{ clientVersion: require('../../package.json').version, scopeUrl: store.get('server.scopeUrl', '') || null, clientType: 'community' }
 	);
+
+	// The server only became https: both addresses are kept together, for what is stored with the first one it is the same server.
+	apiClient.onHttps = ({ url, before }) => { store.set('server', { ...store.get('server'), url, scopeUrl: before }); };
+	apiClient.onRedirect = () => broadcastState(tunnelStatus());
 
 	// Client policies from the server (kill switch / auto-connect / autostart /
 	// split modes / settings + server lock), cached for offline use.
@@ -1117,6 +1127,10 @@ async function initServices() {
 		getMainWindow: () => mainWindow,
 		onChange: () => updateTray(trayState),
 	});
+	// taken here, before any window asks (chat:status): said once; what was there before this listener too
+	const chatsDropped = () => { const n = chats.messenger.takeDropped(); if (n) notifyDropped('chats', n); };
+	chats.messenger.on('dropped', chatsDropped);
+	chatsDropped();
 
 	// Schule: shown while the server lists the plugin; its toasts open the page.
 	school = SchoolService ? new SchoolService({

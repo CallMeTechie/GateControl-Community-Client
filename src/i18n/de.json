@@ -3,6 +3,16 @@
     "update": {
       "confirm": "Bestätige danach die Abfrage von Windows, sonst startet GateControl nicht wieder."
     },
+    "redirect": {
+      "title": "Der Server leitet auf eine andere Adresse um",
+      "text": "Er verweist auf {{address}}. Die App folgt dem nicht, deshalb kommen keine Daten vom Server. Gehört die Adresse zu deinem Server, trag sie in den Einstellungen ein.",
+      "open": "Server-Einstellungen"
+    },
+    "unsent": {
+      "title": "Nicht mehr gesendet",
+      "chatsOne": "1 Chat-Nachricht wurde nicht gesendet, weil ein anderer Zugang eingerichtet wurde.",
+      "chats": "{{n}} Chat-Nachrichten wurden nicht gesendet, weil ein anderer Zugang eingerichtet wurde."
+    },
     "open": {
       "copyTitle": "Nur zum Ansehen",
       "copy": "Diese Kopie ist nur zum Ansehen. Zum Bearbeiten nimm „Speichern unter“.",

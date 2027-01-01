@@ -3,6 +3,16 @@
     "update": {
       "confirm": "Then confirm the question of Windows, otherwise GateControl does not start again."
     },
+    "redirect": {
+      "title": "The server redirects to another address",
+      "text": "It points to {{address}}. The app does not follow it, so there is no data from the server. If the address belongs to your server, enter it in the settings.",
+      "open": "Server settings"
+    },
+    "unsent": {
+      "title": "Not sent any more",
+      "chatsOne": "1 chat message was not sent because another sign-in was set up.",
+      "chats": "{{n}} chat messages were not sent because another sign-in was set up."
+    },
     "open": {
       "copyTitle": "Only for viewing",
       "copy": "This copy is only for viewing. To edit it, use “Save as”.",

@@ -153,6 +153,7 @@
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_WG_Endpoint_In
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_API
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_API_Server
+  !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_API_Try
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_VPN_Out
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_VPN_Subnet
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_VPN_DNS
