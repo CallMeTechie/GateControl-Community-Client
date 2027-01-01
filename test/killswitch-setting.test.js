@@ -47,6 +47,16 @@ describe('the person turns the kill switch on or off', () => {
     }
   });
 
+  it('switched again while it fails: the newer wish stays', async () => {
+    for (const enabled of [true, false]) {
+      const s = setup({ wanted: !enabled, enabled: !enabled });
+      const order = async () => { s.store.set(KEY, !enabled); s.killSwitch.enabled = enabled; throw new Error('netsh'); };
+      s.killSwitch.enable = order; s.killSwitch.disable = order;
+      await switchKillSwitch({ ...s, enabled });
+      assert.equal(s.wanted(), !enabled);
+    }
+  });
+
   it('off did not work completely: the setting follows what is so', async () => {
     const open = setup({ wanted: true, enabled: true, after: false });
     assert.deepEqual(await switchKillSwitch({ ...open, enabled: false }), { failed: true, wanted: false, blocking: false, notice: 'ui.killswitch.offFailedOpen' });

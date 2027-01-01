@@ -627,7 +627,7 @@ async function applyClientPolicy({ startup = false } = {}) {
 	const changed = applyPolicyToStore(store, policy, log);
 	if (Object.keys(changed).length) log.info(`Client policy applied: ${JSON.stringify(changed)}`);
 
-	if (changed['tunnel.killSwitch'] === true && tunnelState.connected && !killSwitch.enabled) {
+	if (changed['tunnel.killSwitch'] === true && flow.up && !killSwitch.enabled) {
 		try { await killSwitch.enable(WG_CONFIG_FILE); } catch (err) { log.error('Kill-switch (policy) failed:', err.message); }
 	}
 	if (Object.prototype.hasOwnProperty.call(changed, 'app.startWithWindows')) {
@@ -635,7 +635,7 @@ async function applyClientPolicy({ startup = false } = {}) {
 	}
 	if (!startup) {
 		const hasServer = store.get('server.url', '') !== '';
-		if (Object.prototype.hasOwnProperty.call(changed, 'tunnel.splitTunnel') && tunnelState.connected && !flow.reconnecting) {
+		if (Object.prototype.hasOwnProperty.call(changed, 'tunnel.splitTunnel') && flow.up) { // nicht, während jemand trennt
 			await restartTunnel();
 		} else if (policy.autoConnect !== 'user' && hasServer && !tunnelState.connected && !flow.reconnecting) {
 			connectTunnel().catch(() => {});
@@ -654,7 +654,7 @@ function notifyKillSwitch(key) {
 async function toggleKillSwitch(enabled) {
 	const ks = await switchKillSwitch({
 		enabled: enabled === true, killSwitch, store, log, keepWish: true,
-		enable: tunnelState.connected ? () => killSwitch.enable(WG_CONFIG_FILE) : null,
+		enable: flow.up ? () => killSwitch.enable(WG_CONFIG_FILE) : null,
 	});
 	if (ks.notice) notifyKillSwitch(ks.notice);
 	broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
@@ -882,7 +882,7 @@ function checkConfigNow() {
 			// config (the admin can change them, the config hash stays the same).
 			if (apiClient.internalDns !== undefined) rememberInternalDns();
 			if (!newConfig) {
-				if (dnsRulesUsed && tunnelState.connected) await syncPeerDnsRules();
+				if (dnsRulesUsed && flow.up) await syncPeerDnsRules();
 				return;
 			}
 			// Validate before applying — fail-closed via shared validator.
@@ -896,9 +896,7 @@ function checkConfigNow() {
 			}
 			log.info('Neue Konfiguration vom Server erhalten');
 			await wgService.writeConfig(WG_CONFIG_FILE, newConfig);
-			if (tunnelState.connected) {
-				await restartTunnel();
-			}
+			if (flow.up) await restartTunnel(); // nicht, während jemand trennt
 		} catch (err) {
 			log.debug('Config-Poll fehlgeschlagen:', err.message);
 		}
@@ -928,7 +926,7 @@ async function initServices() {
 			names: async () => {
 				const wgConfig = await wgService.readConfig(WG_CONFIG_FILE);
 				// The tunnel may have gone down while the config was read.
-				return tunnelState.connected ? { internalDns: store.get('tunnel.internalDns'), wgConfig } : null;
+				return flow.up ? { internalDns: store.get('tunnel.internalDns'), wgConfig } : null;
 			},
 		},
 	});
@@ -1178,8 +1176,11 @@ app.whenReady().then(async () => {
 		getTunnelState: () => tunnelState,
 		wgConfigFile: WG_CONFIG_FILE,
 		edition: 'community',
+		// an einem anderen Server eingerichtet: Ein Tunnel, der steht oder entsteht, gehört zum alten
+		onServerChanged: () => (flow.busy || flow.up ? restartTunnel() : undefined),
 		// requireAdministrator: the Run key does not start elevated apps → Task Scheduler.
 		overrides: {
+			'tunnel:reconnect': () => restartTunnel(),
 			'autostart:state': () => ({ available: autostartAvailable() }),
 			'autostart:set': async (_, enabled) => {
 				enabled = enabled === true;
@@ -1352,6 +1353,28 @@ async function withTimeout(promise, ms) {
 	clearTimeout(timer);
 }
 
+async function releaseTunnel() {
+	if (tunnelState.connected || flow.busy) await disconnectTunnel();
+	// Remove the firewall rules for this session only; the kill-switch
+	// preference stays on and is applied again on the next connect.
+	if (killSwitch?.enabled) {
+		try {
+			await killSwitch.disable();
+		} catch (err) {
+			// Zustand bleibt gespeichert — der nächste Start räumt auf
+			log.error('Kill-Switch konnte beim Beenden nicht deaktiviert werden:', err.message);
+		}
+	}
+}
+
+async function releaseRdp() {
+	if (!rdpAllow?.enabled) return;
+	try {
+		await rdpAllow.disable();
+		store.set('tunnel.rdpAllow', false);
+	} catch { /* der nächste Start räumt auf */ }
+}
+
 async function quitApp() {
 	app.isQuitting = true;
 
@@ -1370,28 +1393,8 @@ async function quitApp() {
 	gatedrop?.stop();
 	dnsProtect?.stop();
 
-	if (tunnelState.connected || flow.busy) {
-		// Höchstens 15 s: Beenden geht immer, der nächste Start räumt auf
-		await withTimeout(disconnectTunnel(), 15000);
-	}
-
-	// Remove the firewall rules for this session only; the kill-switch
-	// preference stays on and is applied again on the next connect.
-	if (killSwitch?.enabled) {
-		try {
-			await killSwitch.disable();
-		} catch (err) {
-			// Zustand bleibt gespeichert — der nächste Start räumt auf
-			log.error('Kill-Switch konnte beim Beenden nicht deaktiviert werden:', err.message);
-		}
-	}
-
-	if (rdpAllow?.enabled) {
-		try {
-			await rdpAllow.disable();
-			store.set('tunnel.rdpAllow', false);
-		} catch {}
-	}
+	// Höchstens 15 s für alles zusammen: Beenden geht immer, der nächste Start räumt auf
+	await withTimeout(Promise.all([releaseTunnel(), releaseRdp()]), 15000);
 
 	tray?.destroy();
 	app.quit();

@@ -33,13 +33,14 @@ const stop = (page) => page.evaluate(() => window.gatecontrol.tunnel.disconnect(
 
 /** The app with a server, no connect under way, the kill switch as given; notifications so far are forgotten. */
 async function ready(launchApp, mock, { killSwitch = false } = {}) {
-  const { app, page, events } = await launchApp();
+  const env = await launchApp();
+  const { app, page } = env;
   await setupWithApiKey(page, mock);
   await stop(page);
   await set(app, { tunnel: 'works' });
   if (killSwitch) await page.evaluate(() => window.gatecontrol.killSwitch.toggle(true));
   await app.evaluate(() => { globalThis.__gcE2E.toasts.length = 0; });
-  return { app, page, events };
+  return { ...env };
 }
 
 test.describe('connect and disconnect', () => {
@@ -107,5 +108,73 @@ test.describe('connect and disconnect', () => {
     await expect.poll(async () => (await status(page)).connected).toBe(true);
     await page.waitForTimeout(1200);
     expect(await status(page)).toMatchObject({ connected: true, killSwitch: false, blocking: false });
+  });
+
+  /** Connected, and disconnecting takes a while. */
+  async function up(launchApp, mock, o) {
+    const env = await ready(launchApp, mock, o);
+    await start(env.page);
+    await expect.poll(async () => (await status(env.page)).connected).toBe(true);
+    await expect.poll(() => env.app.evaluate(() => globalThis.__gcE2E.monitor.running)).toBe(true);
+    await set(env.app, { wgSlowOff: 1500 });
+    env.tunnels = () => count(env.events, 'wg.connect');
+    env.offs = count(env.events, 'wg.disconnect');
+    env.disconnecting = () => expect.poll(() => count(env.events, 'wg.disconnect')).toBe(env.offs + 1);
+    return env;
+  }
+
+  test('a new policy while somebody disconnects does not connect again', async ({ launchApp, mock }) => {
+    mock.setPush({ topics: [], items: [] });
+    const { app, page, tunnels, disconnecting } = await up(launchApp, mock);
+    await set(app, { wgSlowOff: 5000 });
+    await page.evaluate(() => window.gatecontrol.config.set('tunnel.splitTunnel', true));
+    expect(await page.evaluate(() => window.gatecontrol.config.get('tunnel.splitTunnel'))).toBe(true);
+    await expect.poll(() => mock.pushStreams()).toBeGreaterThan(0);
+    const before = tunnels();
+    const off = page.evaluate(() => window.gatecontrol.tunnel.disconnect());
+    await disconnecting();
+    const asked = mock.count('/api/v1/client/policy');
+    mock.setPolicy({ killSwitch: 'user', autoConnect: 'user', autostart: 'user', splitTunnelModes: ['off'], splitTunnelLocked: true, lockSettings: false, lockServer: false }, 'e2e0000000000002');
+    mock.pushControl({ type: 'policy_changed', policy_version: 'e2e0000000000002' });
+    await expect.poll(() => mock.count('/api/v1/client/policy')).toBeGreaterThan(asked);
+    await expect.poll(() => page.evaluate(() => window.gatecontrol.config.get('tunnel.splitTunnel'))).toBe(false);
+    expect((await status(page)).connected, 'still disconnecting').toBe(true);
+    await set(app, { wgSlowOff: 0 }); // a second disconnect, of a restart, would be quick
+    await off;
+    await page.waitForTimeout(2500);
+    expect(tunnels()).toBe(before);
+    expect((await status(page)).connected).toBe(false);
+  });
+
+  test('reconnecting: a disconnect or a disabled device meanwhile wins', async ({ launchApp, mock }) => {
+    const { app, page, tunnels, disconnecting } = await up(launchApp, mock);
+    const before = tunnels();
+    page.evaluate(() => window.gatecontrol.tunnel.reconnect()).catch(() => {});
+    await disconnecting();
+    expect(await app.evaluate(() => globalThis.__gcE2E.monitor.peerDisabled({ enabled: false }))).toBe(true);
+    await page.waitForTimeout(4500);
+    expect(tunnels()).toBe(before);
+    expect((await status(page)).connected).toBe(false);
+  });
+
+  test('set up at a server again while connected: the tunnel is built anew', async ({ launchApp, mock }) => {
+    const { app, page, tunnels } = await up(launchApp, mock);
+    await set(app, { wgSlowOff: 0 });
+    const before = tunnels();
+    await page.evaluate((o) => window.gatecontrol.server.setup(o), { url: mock.url, apiKey: mock.token });
+    await expect.poll(tunnels).toBe(before + 1);
+    await expect.poll(async () => (await status(page)).connected).toBe(true);
+  });
+
+  test('quitting ends although the firewall does not answer', async ({ launchApp, mock }) => {
+    test.setTimeout(90000);
+    const { app, clickTrayItem, exited } = await up(launchApp, mock, { killSwitch: true });
+    await set(app, { wgSlowOff: 0, killSwitchHangs: true });
+    const began = Date.now();
+    clickTrayItem('Beenden|Quit').catch(() => {});
+    await exited;
+    const took = Date.now() - began;
+    expect(took).toBeGreaterThan(10000);
+    expect(took).toBeLessThan(25000);
   });
 });

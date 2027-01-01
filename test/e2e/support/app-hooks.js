@@ -102,11 +102,17 @@ function install({ app, env }) {
       if (state.tunnel !== 'works') throw new Error('E2E: WireGuard tunnel is stubbed');
       this.connected = true;
     }
-    async disconnect() { record('wg.disconnect'); this.connected = false; if (this.stop) this.stop(); }
+    async disconnect() {
+      record('wg.disconnect');
+      if (this.stop) this.stop();
+      // state.wgSlowOff: ms it takes
+      if (state.wgSlowOff) await new Promise((r) => setTimeout(r, state.wgSlowOff));
+      this.connected = false;
+    }
     async isConnected() { return this.connected; }
     async isInstalled() { return true; }
     async getVersion() { return 'e2e-stub'; }
-    async getStats() { return null; }
+    async getStats() { return this.connected ? { connected: true, handshake: Date.now(), handshakeTimestamp: Math.floor(Date.now() / 1000), rxBytes: 0, txBytes: 0 } : null; }
   }
 
   class FakeKillSwitch {
@@ -124,6 +130,7 @@ function install({ app, env }) {
     disable() {
       return this.serial(async () => {
         record('killswitch.disable');
+        if (state.killSwitchHangs) await new Promise(() => {}); // the firewall does not answer
         // state.killSwitchStuck = 'blocking' | 'open': it cannot be turned off completely, and what is so then
         if (state.killSwitchStuck) { this.enabled = state.killSwitchStuck === 'blocking'; throw new Error('E2E: stuck'); }
         this.enabled = false;

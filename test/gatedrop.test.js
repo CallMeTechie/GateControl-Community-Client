@@ -213,6 +213,7 @@ describe('gatedrop-state', () => {
     assert.deepEqual(GS.sendToastView({ phase: 'upload', error: 'Kein Netz' }, t), { tone: 'err', text: 'gatedrop.sendToast.failed: Kein Netz', percent: null });
     assert.deepEqual(GS.rejectedTexts([{ name: 'Ordner', reason: 'directory' }, { name: 'x', reason: 'weird' }], t), ['gatedrop.rejected.directory(Ordner)', 'gatedrop.rejected.invalid(x)']);
     assert.equal(GS.errorText({ ok: false, code: 'quota_exceeded' }, t), 'gatedrop.error.quota_exceeded');
+    for (const code of ['disk_full', 'file_access']) assert.equal(GS.errorText({ ok: false, code }, t), `gatedrop.error.${code}`);
     assert.equal(GS.errorText({ ok: false, code: 'http_500' }, t), 'gatedrop.error.failed(http_500)');
     const many = Array.from({ length: 19 }, (_, i) => ({ id: `f${i}` }));
     const m = GS.mergeFiles(many, [{ id: 'f1' }, { id: 'n1' }, { id: 'n2' }]);

@@ -27,7 +27,7 @@
 	const EXPIRES = ['1h', '1d', '7d', 'once'];
 	const MAX_ITEMS = 20;
 	const MAX_TEXT = 20000;
-	const ERRORS = ['unavailable', 'target_unavailable', 'network', 'timeout', 'too_large', 'quota_exceeded', 'no_target', 'missing', 'changed', 'forbidden', 'invalid', 'unsafe'];
+	const ERRORS = ['unavailable', 'target_unavailable', 'network', 'timeout', 'disk_full', 'file_access', 'too_large', 'quota_exceeded', 'no_target', 'missing', 'changed', 'forbidden', 'invalid', 'unsafe'];
 	// Who may send to this PC (GateDrop 1.2.0): only its owner, or everyone of the GateControl.
 	const ACCESS = ['self', 'everyone'];
 	// waiting (GateDrop 1.1.0): the own device was offline, the send waits until it is online again.

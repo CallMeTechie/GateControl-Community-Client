@@ -40,7 +40,8 @@ async function switchKillSwitch({ enabled, killSwitch, store, log, enable = () =
     log.error(`Kill-switch could not be turned ${enabled ? 'on' : 'off'}:`, err.message);
   }
   const blocking = killSwitch.enabled === true;
-  if (failed) store.set(KEY, blocking || (enabled && (keepWish || before)));
+  // somebody switched again meanwhile: that wish counts
+  if (failed && (store.get(KEY, false) === true) === enabled) store.set(KEY, blocking || (enabled && (keepWish || before)));
   return { failed, wanted: store.get(KEY, false) === true, blocking, notice: failed ? notice(enabled, blocking) : null };
 }
 
