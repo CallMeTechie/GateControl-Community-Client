@@ -177,4 +177,14 @@ test.describe('connect and disconnect', () => {
     expect(took).toBeGreaterThan(10000);
     expect(took).toBeLessThan(25000);
   });
+
+  test('quitting lifts the block although the tunnel does not close', async ({ launchApp, mock }) => {
+    test.setTimeout(90000);
+    const { app, clickTrayItem, exited, events } = await up(launchApp, mock, { killSwitch: true });
+    await set(app, { wgSlowOff: 120000 });
+    const before = count(events, 'killswitch.disable');
+    clickTrayItem('Beenden|Quit').catch(() => {});
+    await exited;
+    expect(count(events, 'killswitch.disable')).toBeGreaterThan(before);
+  });
 });

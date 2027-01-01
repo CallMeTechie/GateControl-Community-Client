@@ -1354,10 +1354,12 @@ async function withTimeout(promise, ms) {
 }
 
 async function releaseTunnel() {
-	if (tunnelState.connected || flow.busy) await disconnectTunnel();
+	// Hängt ein Schritt davor, bleibt dem Kill-Switch noch Zeit: Sonst wäre der PC bis zum nächsten Start gesperrt.
+	const busy = tunnelState.connected || flow.busy;
+	if (busy) await withTimeout(disconnectTunnel(), 8000);
 	// Remove the firewall rules for this session only; the kill-switch
 	// preference stays on and is applied again on the next connect.
-	if (killSwitch?.enabled) {
+	if (killSwitch && (killSwitch.enabled || busy)) {
 		try {
 			await killSwitch.disable();
 		} catch (err) {
