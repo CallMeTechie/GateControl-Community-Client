@@ -4,7 +4,8 @@
 //
 //   node test/e2e/real-update.js keys      a throwaway signing key for the two test builds (never committed, never uploaded)
 //   ./test/e2e/like-a-pc.ps1               first: the person is signed in as on an ordinary PC
-//   node test/e2e/real-update.js run       needs dist-a and dist-b: two installers of this tree, A older than B, signed by it
+//   node test/e2e/real-update.js run       needs dist-a and dist-b: two installers of this tree, A older than B, signed by it;
+//                                          dist-released: the released installer (setup.exe) with its manifest
 //
 //   1. the released app is installed and runs; the installer of A is started the way that app does it → A runs, one process,
 //      the settings are there
@@ -25,7 +26,6 @@ const PRODUCT = /\bpro\b/i.test(pkg.build.productName) ? 'pro' : 'community';
 const TEMP = process.env.RUNNER_TEMP || require('node:os').tmpdir();
 const KEY_FILE = path.join(TEMP, 'gc-test-signing-key.pem');
 const PUB_FILE = path.join(ROOT, 'build', 'update-signing.pub');
-const REPO = process.env.GITHUB_REPOSITORY;
 
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const t0 = Date.now();
@@ -124,22 +124,16 @@ function only(dir, re) {
 const installerOf = (dir) => only(dir, /Setup.*\.exe$/);
 const versionOf = (dir) => JSON.parse(fs.readFileSync(path.join(ROOT, dir, 'update-manifest.json'), 'utf8')).version;
 
-async function released() {
-  const api = async (p, accept) => {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/${p}`, { headers: { accept, ...(process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) } });
-    if (!r.ok) throw new Error(`GitHub: ${r.status}`);
-    return r;
-  };
-  const rel = await (await api('releases/latest', 'application/vnd.github+json')).json();
-  const get = async (name) => Buffer.from(await (await api(`releases/assets/${rel.assets.find((a) => a.name === name).id}`, 'application/octet-stream')).arrayBuffer());
-  const [manifest, signature] = [await get('update-manifest.json'), await get('update-manifest.json.sig')];
+/** The released app, as the workflow has loaded it into dist-released: nothing is started before it is the signed file. */
+function released() {
+  const dir = path.join(ROOT, 'dist-released');
+  const [manifest, signature] = ['update-manifest.json', 'update-manifest.json.sig'].map((n) => fs.readFileSync(path.join(dir, n)));
   const pub = execFileSync('git', ['show', 'HEAD:build/update-signing.pub'], { cwd: ROOT, encoding: 'utf8' });
-  must(crypto.verify(null, manifest, pub, Buffer.from(signature.toString('utf8').trim(), 'base64')), `the manifest of ${rel.tag_name} is signed with the release key`);
   const m = JSON.parse(manifest);
-  const bytes = await get(m.fileName);
-  must(crypto.createHash('sha256').update(bytes).digest('hex') === m.sha256, `its installer is the signed one (${m.version})`);
-  const file = path.join(TEMP, m.fileName);
-  fs.writeFileSync(file, bytes);
+  must(crypto.verify(null, manifest, pub, Buffer.from(signature.toString('utf8').trim(), 'base64')), `the manifest of ${m.version} is signed with the release key`);
+  const file = path.join(dir, 'setup.exe');
+  const bytes = fs.readFileSync(file);
+  must(bytes.length === m.size && crypto.createHash('sha256').update(bytes).digest('hex') === m.sha256, `its installer is the signed one (${m.version})`);
   return { file, version: m.version };
 }
 
@@ -148,7 +142,7 @@ async function run() {
   say(`${PRODUCT}: released → ${A} → ${B}`);
 
   // ── 1. from the released app ──
-  const old = await released();
+  const old = released();
   execFileSync(old.file, ['/S'], { timeout: 180000 });
   must(version() === old.version, `${old.version} is installed`);
   const first = await open();
@@ -173,7 +167,7 @@ async function run() {
   const { startMockServer } = require('./support/mock-server');
   const { setupWithApiKey, checkForUpdatesManually, updateBanner, updateInstallButton } = require('./support/ui');
   const mock = await startMockServer();
-  const ca = path.join(TEMP, 'gc-test-server.pem');
+  const ca = path.join(fs.mkdtempSync(path.join(TEMP, 'gc-test-server-')), 'ca.pem');
   fs.writeFileSync(ca, mock.caPem);
   ps("[Environment]::SetEnvironmentVariable('NODE_EXTRA_CA_CERTS', $env:GC_FILE, 'User')", { GC_FILE: ca });
   const second = await open();
