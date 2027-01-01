@@ -73,10 +73,11 @@ describe('update public key', () => {
 
   it('main.js hands the public key and product to the Updater', () => {
     const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
-    const call = main.match(/new Updater\(\{([\s\S]*?)\}\)/);
-    assert.ok(call, 'new Updater({...}) not found');
+    const call = main.match(/createSystem\(\{([\s\S]*?)\n\t\}\);/);
+    assert.ok(call, 'createSystem({...}) not found');
+    assert.match(main, /updater = new UpdateControl\(system\.update, \{ log \}\);/);
     assert.match(call[1], /publicKey:\s*loadUpdatePublicKey\(\{ appRoot: path\.join\(__dirname, '\.\.', '\.\.'\)/);
-    assert.match(call[1], new RegExp(`product:\\s*'${PRODUCT}'`));
+    assert.match(call[1], new RegExp(`edition:\\s*'${PRODUCT}'`));
     assert.match(main, /loadUpdatePublicKey[\s\S]*?require\('@gatecontrol\/client-core[^']*'\)/);
   });
 
