@@ -124,6 +124,8 @@ function install({ app, env }) {
         record('killswitch.enable');
         // state.killSwitchSlow: ms it takes; state.killSwitchOpen: it is on and blocks nothing
         if (state.killSwitchSlow) await new Promise((r) => setTimeout(r, state.killSwitchSlow));
+        // state.killSwitchRefused = 'open' | 'blocking': it cannot be turned on, and what is so then
+        if (state.killSwitchRefused) { this.enabled = state.killSwitchRefused === 'blocking'; throw new Error('E2E: refused'); }
         this.enabled = !state.killSwitchOpen;
       });
     }
