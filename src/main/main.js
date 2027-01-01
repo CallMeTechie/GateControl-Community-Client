@@ -1081,7 +1081,7 @@ async function initServices() {
 		store.get('server.apiKey', ''),
 		log,
 		store.get('server.peerId', '') || null,
-		{ clientVersion: require('../../package.json').version, clientType: 'community', scopeUrl: store.get('server.scopeUrl', '') || null }
+		{ clientVersion: require('../../package.json').version, scopeUrl: store.get('server.scopeUrl', '') || null, clientType: 'community' }
 	);
 
 	// The server only became https: both addresses are kept together, for what is stored with the first one it is the same server.
