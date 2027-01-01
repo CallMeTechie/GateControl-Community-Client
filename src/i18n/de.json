@@ -285,7 +285,7 @@
       "helloOn": "„Angemeldet bleiben“ geht nicht zusammen mit Windows Hello.",
       "safety": "Die Sicherheitsnummer hat sich inzwischen geändert. Schließe das Fenster und vergleiche sie noch einmal.",
       "keyCheck": "Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst.",
-      "passwordChanged": "Dein Master-Passwort wurde auf einem anderen Gerät geändert. Gib das neue ein.",
+      "passwordChanged": "Dein Hauptpasswort wurde auf einem anderen Gerät geändert. Gib das neue ein.",
       "accountGone": "Auf dem Server fehlt dein Vault-Konto. Sieh dir zuerst den Hinweis oben an.",
       "importPassword": "Diese Datei ist verschlüsselt. Gib das Passwort ein."
     },
@@ -1334,19 +1334,19 @@
       "title": "Dein Vault-Konto fehlt auf dem Server",
       "sub": "Das kommt vor, wenn GateControl auf eine ältere Sicherung zurückgesetzt oder das Konto gelöscht wurde.",
       "takeTitle": "Wieder einrichten",
-      "takeText": "Dein persönlicher Tresor kommt mit allen Einträgen zurück auf den Server. Master-Passwort und Wiederherstellungsschlüssel bleiben gleich. Den Notfallzugriff richtest du danach neu ein."
+      "takeText": "Dein persönlicher Tresor kommt mit allen Einträgen zurück auf den Server. Hauptpasswort und Wiederherstellungsschlüssel bleiben gleich. Den Notfallzugriff richtest du danach neu ein."
     },
     "other": {
       "title": "Auf dem Server gibt es ein anderes Vault-Konto",
       "sub": "Das kommt vor, wenn du Vault auf einem anderen Gerät neu eingerichtet hast.",
       "takeTitle": "Zum neuen Konto wechseln",
-      "takeText": "Sichere deine Einträge zuerst verschlüsselt. Dann entferne die Kopie auf diesem PC, entsperre mit dem neuen Master-Passwort und lies die Datei unter „Importieren“ ein."
+      "takeText": "Sichere deine Einträge zuerst verschlüsselt. Dann entferne die Kopie auf diesem PC, entsperre mit dem neuen Hauptpasswort und lies die Datei unter „Importieren“ ein."
     },
     "count": {
       "one": "1 Eintrag liegt noch auf diesem PC",
       "other": "{{ count }} Einträge liegen noch auf diesem PC"
     },
-    "text": "Die Kopie kannst du weiter mit deinem bisherigen Master-Passwort öffnen und lesen.",
+    "text": "Die Kopie kannst du weiter mit deinem bisherigen Hauptpasswort öffnen und lesen.",
     "restore": "Wieder einrichten",
     "restored": "Dein Vault-Konto ist wieder eingerichtet",
     "confirm": {
@@ -1357,12 +1357,12 @@
       },
       "sure": "Ich brauche diese Einträge nicht mehr"
     },
-    "password": "Master-Passwort"
+    "password": "Hauptpasswort"
   },
   "vaultExport": {
     "title": "Einträge verschlüsselt sichern",
-    "text": "Es entsteht eine Datei mit allen Einträgen von diesem PC. Sie öffnet sich nur mit deinem bisherigen Master-Passwort. Einlesen kannst du sie in dieser App unter Vault › Importieren.",
-    "password": "Bisheriges Master-Passwort",
+    "text": "Es entsteht eine Datei mit allen Einträgen von diesem PC. Sie öffnet sich nur mit deinem bisherigen Hauptpasswort. Einlesen kannst du sie in dieser App unter Vault › Importieren.",
+    "password": "Bisheriges Hauptpasswort",
     "go": "Datei speichern",
     "button": "Verschlüsselt sichern …",
     "done": {
@@ -1370,7 +1370,7 @@
       "other": "{{ count }} Einträge gesichert"
     },
     "importTitle": "Diese Datei ist verschlüsselt",
-    "importText": "Gib das Master-Passwort ein, mit dem sie gesichert wurde.",
+    "importText": "Gib das Hauptpasswort ein, mit dem sie gesichert wurde.",
     "importGo": "Öffnen"
   }
 }

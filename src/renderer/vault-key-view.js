@@ -325,7 +325,7 @@
 				const r = await send(d, err, paint, () => save(input.value));
 				if (r && r.ok) { input.value = ''; d.close(); if (done) done(plural('vaultExport.done', r.count)); if (then) then(); }
 			};
-			input.addEventListener('input', () => paint());
+			input.addEventListener('input', () => { err.textContent = ''; paint(); });
 			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
 			const d = open({
 				title: t('vaultExport.title'),
@@ -346,7 +346,7 @@
 			const { gone, count, restore, save, remove, done } = a;
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const input = el('input', { class: 'inp', type: 'password', id: `vk-p${++nid}`, autocomplete: 'off' });
-			input.addEventListener('input', () => paint());
+			input.addEventListener('input', () => { err.textContent = ''; paint(); });
 			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') again(); });
 			const again = async () => {
 				if (gone !== 'none' || !input.value) return;
