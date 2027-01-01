@@ -232,10 +232,10 @@
   ; Hinweis: "$$" ist in NSIS ein literales "$" fuer PowerShell.
   ${If} $6 == 1
     ; Nur eigene Regeln
-    nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' }); if ($$ks.Count -eq 0) { exit 0 }; foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
+    nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$env:PSModulePath=$$PSHOME+'\Modules'; $$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' }); if ($$ks.Count -eq 0) { exit 0 }; foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
   ${Else}
     ; Eigene Regeln plus Altregeln (andere Edition nicht vorhanden)
-    nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' -or $$_.DisplayName -like 'GateControl_KS_*' }); if ($$ks.Count -eq 0) { exit 0 }; foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
+    nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$env:PSModulePath=$$PSHOME+'\Modules'; $$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' -or $$_.DisplayName -like 'GateControl_KS_*' }); if ($$ks.Count -eq 0) { exit 0 }; foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
   ${EndIf}
   Pop $3
 
@@ -376,15 +376,18 @@
 ; bleibt der Ordner stehen.
 ; ======================================================================
 !define GC_UPDATE_DIR "GateControl Community Update"
+; Geoeffnete Kopien, wenn die App unter einem anderen Windows-Konto lief, je
+; Person ein Ordner "S-1-...". Ausser der App kann dort niemand etwas anlegen.
+!define GC_OPENED_DIR "GateControl Community Dateien"
 
-!macro GC_REMOVE_UPDATE_FOLDERS
+!macro GC_REMOVE_OWN_FOLDERS NAME CONTENT
   Push $0
   ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
     StrCpy $0 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
   ${Else}
     StrCpy $0 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   ${EndIf}
-  nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$adm='S-1-5-32-544','S-1-5-18'; $$sid=[Security.Principal.SecurityIdentifier]; foreach ($$n in '',' 2',' 3',' 4',' 5') { try { $$d=[IO.DirectoryInfo]('$PROGRAMFILES64\${GC_UPDATE_DIR}'+$$n); if (-not $$d.Exists -or ([int]$$d.Attributes -band 1024)) { continue }; $$a=$$d.GetAccessControl(); $$r=@($$a.GetAccessRules($$true,$$true,$$sid)); $$ok=$$a.AreAccessRulesProtected -and $$r.Count -gt 0 -and $$adm -contains $$a.GetOwner($$sid).Value; foreach ($$e in $$r) { if ([int]$$e.AccessControlType -or ($$adm -notcontains $$e.IdentityReference.Value -and [int]$$e.FileSystemRights -ne 1179817)) { $$ok=0 } }; if (-not $$ok) { continue }; foreach ($$f in $$d.GetFiles()) { if ('.exe','.part' -contains $$f.Extension) { try { $$f.Delete() } catch { } } }; $$d.Delete() } catch { } }; exit 0"`
+  nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$adm='S-1-5-32-544','S-1-5-18'; $$sid=[Security.Principal.SecurityIdentifier]; foreach ($$n in '',' 2',' 3',' 4',' 5') { try { $$d=[IO.DirectoryInfo]('$PROGRAMFILES64\${NAME}'+$$n); if (-not $$d.Exists -or ([int]$$d.Attributes -band 1024)) { continue }; $$a=$$d.GetAccessControl(); $$r=@($$a.GetAccessRules($$true,$$true,$$sid)); $$ok=$$a.AreAccessRulesProtected -and $$r.Count -gt 0 -and $$adm -contains $$a.GetOwner($$sid).Value; foreach ($$e in $$r) { if ([int]$$e.AccessControlType -or ($$adm -notcontains $$e.IdentityReference.Value -and [int]$$e.FileSystemRights -ne 1179817)) { $$ok=0 } }; if (-not $$ok) { continue }; ${CONTENT}; $$d.Delete() } catch { } }; exit 0"`
   Pop $0
   Pop $0
 !macroend
@@ -483,7 +486,8 @@
 
     ; Ordner fuer heruntergeladene Updates (core utils/admin-dir.js). Bei einem
     ; Update bleibt er: Der neue Installer laeuft gerade daraus.
-    !insertmacro GC_REMOVE_UPDATE_FOLDERS
+    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_UPDATE_DIR}" "foreach ($$f in $$d.GetFiles()) { if ('.exe','.part' -contains $$f.Extension) { try { $$f.Delete() } catch { } } }"
+    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_OPENED_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
 
     ; URL-Protokoll der Knoepfe in Windows-Benachrichtigungen. Die App
     ; registriert es selbst (setAsDefaultProtocolClient, HKCU); bei einem
