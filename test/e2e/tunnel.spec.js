@@ -60,6 +60,21 @@ test.describe('connect and disconnect', () => {
     expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error|abgebrochen/i);
   });
 
+  test('disconnect while the other end has not answered yet: no error, also not later', async ({ launchApp, mock }) => {
+    const { app, page, events } = await ready(launchApp, mock, { killSwitch: true });
+    await set(app, { noHandshake: true });
+    await page.evaluate(() => { globalThis.seen = []; window.gatecontrol.tunnel.onState((s) => globalThis.seen.push(s.status)); });
+    const [tunnels, asked] = [count(events, 'wg.connect'), count(events, 'wg.stats')];
+    await start(page);
+    await expect.poll(() => count(events, 'wg.connect')).toBe(tunnels + 1);
+    await expect.poll(() => count(events, 'wg.stats')).toBeGreaterThan(asked + 1);
+    await stop(page);
+    await page.waitForTimeout(11000); // the check itself gives up after 10 s
+    expect(await page.evaluate(() => globalThis.seen)).not.toContain('error');
+    expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error|Handshake/i);
+    expect(await status(page)).toMatchObject({ connected: false, blocking: false });
+  });
+
   test('disconnect while the kill switch is turned on: no tunnel, nothing blocks', async ({ launchApp, mock }) => {
     const { app, page, events } = await ready(launchApp, mock, { killSwitch: true });
     await set(app, { killSwitchSlow: 800 });
@@ -204,6 +219,13 @@ test.describe('connect and disconnect', () => {
     }
   });
 
+  test('no answer from the other end says so in words', async ({ launchApp, mock }) => {
+    const { app, page } = await ready(launchApp, mock);
+    await set(app, { noHandshake: true });
+    await start(page);
+    await expect.poll(() => toasts(app), { timeout: 20000 }).toMatch(/Der VPN-Server antwortet nicht|The VPN server does not answer/i);
+  });
+
   test('the kill switch is switched while connecting: the window goes on saying that it connects', async ({ launchApp, mock }) => {
     const { app, page, events } = await ready(launchApp, mock);
     await set(app, { wgWaits: true });
@@ -215,6 +237,27 @@ test.describe('connect and disconnect', () => {
     await expect.poll(() => page.evaluate(() => globalThis.seen.length)).toBeGreaterThan(0);
     expect(await page.evaluate(() => globalThis.seen)).toEqual(['connecting']);
     await stop(page);
+  });
+
+  test('at the start without a network: quiet, it goes on by itself, and the kill switch blocks all the time', async ({ launchApp, mock }) => {
+    test.setTimeout(120000);
+    const one = await ready(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const { app, page, events } = await launchApp({ again: one.dir, state: { tunnel: 'works', noHandshake: true } });
+    const before = count(events, 'wg.connect');
+    await expect.poll(() => count(events, 'wg.connect'), { timeout: 20000 }).toBe(before + 1);
+    const seen = new Set();
+    for (let i = 0; i < 40 && count(events, 'wg.connect') < before + 2; i++) { // through the first failure and the pause after it
+      const s = await status(page);
+      seen.add(`${s.connected} ${s.blocking}`);
+      await page.waitForTimeout(500);
+    }
+    expect([...seen]).toEqual(['false true']);
+    expect(count(events, 'wg.connect')).toBe(before + 2);
+    expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error|antwortet nicht|does not answer/i);
+    await expect(page.locator('body')).not.toContainText(/antwortet nicht|does not answer/i);
+    await set(app, { noHandshake: false });
+    await expect.poll(async () => (await status(page)).connected, { timeout: 15000 }).toBe(true);
   });
 
   test('quitting ends although the firewall does not answer', async ({ launchApp, mock }) => {

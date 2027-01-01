@@ -33,6 +33,7 @@ const {
   // Shared helpers (unit-tested in core): pure tunnel/portal logic,
   // kill-switch startup recovery, tray icon, update key loader.
   reconnectDelay,
+  waitForHandshake,
   shouldOpenPortal,
   recoverKillSwitch,
   createConnectionFlow,
@@ -66,6 +67,7 @@ const { installWindowGuard, guardIpc } = require('@gatecontrol/client-core');
 const { autostartTask, windowsPaths } = require('@gatecontrol/client-core');
 const { createAutostart } = require('./autostart');
 const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
+const { createAutoConnect } = require('./start-connect');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 // Schule (plugin gatecontrol-schule): WebUntis timetable (core services/school.js).
@@ -421,11 +423,15 @@ const flow = createConnectionFlow({
 		enabled: () => killSwitch.enabled === true,
 		enable: () => killSwitch.enable(),
 	},
+	// Erst wenn der Server geantwortet hat, steht das VPN: Der Adapter entsteht auch mit einer Konfiguration, die nicht mehr gilt.
+	verify: () => waitForHandshake(() => wgService.getStats(), { timeoutMs: 10000, intervalMs: 250 }),
 	reconnectDelay,
 });
 
 const connecting = { prepare: prepareConnect, connected: tunnelConnected, failed: connectFailed };
-const connectTunnel = () => flow.connect(connecting);
+const connectTunnel = () => { autoConnect.byHand(); return flow.connect(connecting); };
+/** Beim Start und bei „immer verbunden“: still, bis es klappt (start-connect.js). */
+const autoConnect = createAutoConnect({ flow, connect: () => flow.connect(connecting), log });
 
 async function prepareConnect(run) {
 	log.info('Tunnel-Verbindung wird aufgebaut...');
@@ -524,6 +530,10 @@ function connectFailed(err, { aborted }) {
 	// Scheitert es, bevor der Tunnel angefasst wurde, steht der bisherige noch und wird weiter überwacht
 	tunnelState.connected = flow.up;
 	if (flow.up) connectionMonitor.start();
+	if (!aborted && !flow.up && autoConnect.quiet) {
+		log.warn('Verbinden ohne Zutun fehlgeschlagen, es wird wiederholt:', err.message);
+		return; // das Fenster sagt weiter „verbinde“
+	}
 	updateTray(flow.up ? 'connected' : 'disconnected');
 	if (aborted) {
 		// Jemand hat den Tunnel weggenommen: kein Fehler, keine Meldung
@@ -531,7 +541,8 @@ function connectFailed(err, { aborted }) {
 		return;
 	}
 	log.error('Tunnel-Verbindung fehlgeschlagen:', err);
-	const message = err.code === 'no_config' ? t('notify.noConfig')
+	const message = err.code === 'no_handshake' ? t('notify.noHandshake')
+		: err.code === 'no_config' ? t('notify.noConfig')
 		: err.code === 'kill_switch' ? t(killSwitch.enabled ? 'ui.killswitch.onFailedBlocking' : 'ui.killswitch.onFailedOpen')
 			: err.message;
 	broadcastState('error', message);
@@ -642,7 +653,7 @@ async function applyClientPolicy({ startup = false } = {}) {
 		if (Object.prototype.hasOwnProperty.call(changed, 'tunnel.splitTunnel') && flow.up) { // nicht, während jemand trennt
 			await restartTunnel();
 		} else if (policy.autoConnect !== 'user' && hasServer && !tunnelState.connected && !flow.reconnecting) {
-			connectTunnel().catch(() => {});
+			autoConnect.run().catch(() => {});
 		}
 	}
 	broadcastState(tunnelStatus());
@@ -852,6 +863,7 @@ function installUpdateFromToast() {
 /** Was das Fenster zeigt, wenn sich etwas anderes geändert hat: Ein laufendes Verbinden ist nicht „getrennt“. */
 function tunnelStatus() {
 	if (flow?.busy && !flow.up) return flow.reconnecting ? 'reconnecting' : 'connecting';
+	if (!flow.up && autoConnect.active) return 'connecting'; // Pause zwischen zwei Versuchen
 	return tunnelState.connected ? 'connected' : 'disconnected';
 }
 
@@ -1284,13 +1296,12 @@ app.whenReady().then(async () => {
 
 	// Always-on policy: bring the tunnel back when it is down (e.g. after the
 	// reconnect loop gave up). Checked once a minute.
-	let alwaysOnAttempt = null;
 	setInterval(() => {
 		if (clientPolicy.getPolicy().autoConnect !== 'always_on') return;
-		if (tunnelState.connected || flow.reconnecting || alwaysOnAttempt) return;
+		if (tunnelState.connected || flow.busy || autoConnect.active) return;
 		if (!store.get('server.url', '')) return;
 		log.info('Always-on policy: tunnel is down, reconnecting');
-		alwaysOnAttempt = connectTunnel().catch(() => {}).finally(() => { alwaysOnAttempt = null; });
+		autoConnect.run().catch(() => {});
 	}, 60 * 1000).unref?.();
 
 	// Auto-Connect
@@ -1300,7 +1311,8 @@ app.whenReady().then(async () => {
 
 		if (configExists || hasServer) {
 			log.info('Auto-Connect aktiv, verbinde...');
-			setTimeout(() => connectTunnel(), 2000);
+			const stops = flow.stops; // jemand trennt inzwischen: gar nicht erst anfangen
+			setTimeout(() => { if (flow.stops === stops) autoConnect.run().catch(() => {}); }, 2000);
 		} else {
 			log.info('Keine Konfiguration vorhanden, überspringe Auto-Connect');
 			showWindow();
