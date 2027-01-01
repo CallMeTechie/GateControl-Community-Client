@@ -5,6 +5,8 @@ name: Real update (Windows)
 # requests that touch what an update goes through.
 
 on:
+  push:
+    branches: [versuch/installer-seite]
   workflow_call:
     secrets:
       GC_PAT:
