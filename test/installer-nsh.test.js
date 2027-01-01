@@ -29,7 +29,8 @@ const OWN_RDP_RULE = 'GateControl_Community_RDP_Allow_In_3389';
 const OTHER_RDP_RULE = 'GateControl_Pro_RDP_Allow_In_3389';
 const LEGACY_RDP_RULE = 'GateControl_RDP_Allow_In_3389';
 const MAIN_JS = 'src/main/main.js';
-const RDP_ALLOW_CTOR_RE = /rdpAllow = new RdpAllow\(log, \{ edition: 'community' \}\)/;
+// the edition is said once, for everything behind src/system (the core refuses to go on without it)
+const SYSTEM_RE = /system = createSystem\(\{\s*log,\s*edition: 'community',/;
 
 // !define NAME "WERT" aus dem Skript
 const defines = Object.fromEntries([...code.matchAll(/^!define (\w+) "([^"]*)"/gm)].map(m => [m[1], m[2]]));
@@ -120,8 +121,8 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
 
   it('main process passes its edition to the core kill switch', () => {
     const main = fs.readFileSync(path.join(ROOT, 'src/main/main.js'), 'utf8');
-    assert.match(main, /killSwitch = new KillSwitch\(log, \{ edition: 'community' \}\)/);
-    assert.ok(!/new KillSwitch\(log\)/.test(main), 'KillSwitch ohne Edition erzeugt');
+    assert.match(main, SYSTEM_RE);
+    assert.match(main, /killSwitch = new KillSwitchControl\(system\.killSwitch\);/);
   });
 
   it('never references the other edition\'s kill-switch prefix', () => {
@@ -204,8 +205,8 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
 
   it('main process passes its edition to the core RDP allow service', () => {
     const main = fs.readFileSync(path.join(ROOT, MAIN_JS), 'utf8');
-    assert.match(main, RDP_ALLOW_CTOR_RE);
-    assert.ok(!/new RdpAllow(Svc)?\(log\)/.test(main), 'RdpAllow ohne Edition erzeugt');
+    assert.match(main, SYSTEM_RE);
+    assert.match(main, /rdpAllow = remoteDesktopControl\(system\.remoteDesktop\)\.allow;/);
     assert.match(main, /\.reconcile\(\{ wanted: /, 'RDP-Regel wird beim Start nicht abgeglichen');
   });
 

@@ -116,10 +116,10 @@ describe('update from the home network (core Updater, product community)', { ski
 
   it('main.js builds the core Updater without overriding its network options', () => {
     const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
-    const call = main.match(/new Updater\(\{([\s\S]*?)\}\)/);
-    assert.ok(call, 'new Updater({...}) not found');
-    assert.match(call[1], /clientType:\s*'community'/);
-    assert.ok(!/getInterfaces|fetchLan|lanHostOk/.test(call[1]));
+    const call = main.match(/createSystem\(\{([\s\S]*?)\n\t\}\);/);
+    assert.ok(call, 'createSystem({...}) not found');
+    assert.match(call[1], /edition:\s*'community'/);
+    assert.ok(!/parts|getInterfaces|fetchLan|lanHostOk/.test(call[1]));
     assert.equal(typeof Updater.prototype._downloadLan, 'function', 'core.ref points to a core without the home cache');
   });
 

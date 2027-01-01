@@ -16,13 +16,13 @@ const e2e = require('./e2e-guard').loadE2eHooks({ app });
 const path = require('path');
 
 const {
-  WireGuardService,
   ApiClient,
-  KillSwitch,
-  RdpAllow,
   ConnectionMonitor,
-  Updater,
   createSystem,
+  TunnelControl,
+  KillSwitchControl,
+  remoteDesktopControl,
+  UpdateControl,
   ClientPolicyService,
   clientPolicy: clientPolicyUtil,
   applyPolicyToStore,
@@ -413,13 +413,13 @@ function showWindow() {
 const flow = createConnectionFlow({
 	log,
 	tunnel: {
-		connect: () => wgService.connect(WG_CONFIG_FILE, store.get('tunnel.splitTunnel') ? store.get('tunnel.splitRoutes', '') : null),
+		connect: () => wgService.connect(),
 		disconnect: () => wgService.disconnect(),
 	},
 	killSwitch: {
 		wanted: () => store.get('tunnel.killSwitch', false) === true,
 		enabled: () => killSwitch.enabled === true,
-		enable: () => killSwitch.enable(WG_CONFIG_FILE),
+		enable: () => killSwitch.enable(),
 	},
 	reconnectDelay,
 });
@@ -632,7 +632,7 @@ async function applyClientPolicy({ startup = false } = {}) {
 	if (Object.keys(changed).length) log.info(`Client policy applied: ${JSON.stringify(changed)}`);
 
 	if (changed['tunnel.killSwitch'] === true && flow.up && !killSwitch.enabled) {
-		try { await killSwitch.enable(WG_CONFIG_FILE); } catch (err) { log.error('Kill-switch (policy) failed:', err.message); }
+		try { await killSwitch.enable(); } catch (err) { log.error('Kill-switch (policy) failed:', err.message); }
 	}
 	if (Object.prototype.hasOwnProperty.call(changed, 'app.startWithWindows')) {
 		setAutostart(changed['app.startWithWindows']).catch((err) => log.warn('Autostart (policy) failed:', err.message));
@@ -658,7 +658,7 @@ function notifyKillSwitch(key) {
 async function toggleKillSwitch(enabled) {
 	const ks = await switchKillSwitch({
 		enabled: enabled === true, killSwitch, store, log, keepWish: true,
-		enable: flow.up ? () => killSwitch.enable(WG_CONFIG_FILE) : null,
+		enable: flow.up ? () => killSwitch.enable() : null,
 	});
 	if (ks.notice) notifyKillSwitch(ks.notice);
 	broadcastState(tunnelStatus());
@@ -669,7 +669,7 @@ async function toggleRdpAllow(enabled) {
 	store.set('tunnel.rdpAllow', enabled);
 
 	if (enabled) {
-		await rdpAllow.enable(WG_CONFIG_FILE);
+		await rdpAllow.enable();
 	} else {
 		await rdpAllow.disable();
 	}
@@ -926,13 +926,19 @@ function scheduleConfigPoll() {
 
 // ── App Lifecycle ────────────────────────────────────────────
 async function initServices() {
-	// What needs administrator rights, behind one interface (core src/system). The orders carry no names or addresses:
-	// where the DNS rules for device names come from is said here, once.
+	// What needs administrator rights, behind one interface (core src/system). The orders carry no names, addresses or
+	// files: where the configuration, the DNS rules and the server for updates come from is said here, once.
 	system = createSystem({
 		log,
 		edition: 'community',
 		exePath: process.execPath,
+		resourcesPath: RESOURCES_PATH,
+		// Nur signierte Updates: ohne echten Public Key (Ed25519, build/update-signing.pub) bleibt der Updater aus.
+		publicKey: loadUpdatePublicKey({ appRoot: path.join(__dirname, '..', '..') }),
 		source: {
+			config: () => wgService.readConfig(WG_CONFIG_FILE),
+			split: async () => (store.get('tunnel.splitTunnel') ? store.get('tunnel.splitRoutes', '') : null),
+			server: async () => ({ url: store.get('server.url', ''), key: store.get('server.apiKey', '') }),
 			names: async () => {
 				const wgConfig = await wgService.readConfig(WG_CONFIG_FILE);
 				// The tunnel may have gone down while the config was read.
@@ -946,9 +952,9 @@ async function initServices() {
 		fs.mkdirSync(WG_CONFIG_DIR, { recursive: true });
 	}
 
-	wgService = new WireGuardService(log, { resourcesPath: RESOURCES_PATH });
-	killSwitch = new KillSwitch(log, { edition: 'community' });
-	rdpAllow = new RdpAllow(log, { edition: 'community' });
+	wgService = new TunnelControl(system.tunnel, { log });
+	killSwitch = new KillSwitchControl(system.killSwitch);
+	rdpAllow = remoteDesktopControl(system.remoteDesktop).allow;
 	apiClient = new ApiClient(
 		store.get('server.url', ''),
 		store.get('server.apiKey', ''),
@@ -1144,7 +1150,7 @@ app.whenReady().then(async () => {
 	// Pro-Edition weder installiert ist noch läuft.
 	try {
 		const rdpWanted = store.get('tunnel.rdpAllow', false);
-		const rdpActive = await rdpAllow.reconcile({ wanted: rdpWanted, configPath: WG_CONFIG_FILE });
+		const rdpActive = await rdpAllow.reconcile({ wanted: rdpWanted });
 		if (rdpWanted && !rdpActive) store.set('tunnel.rdpAllow', false);
 	} catch (err) {
 		log.debug('RDP Allow Cleanup:', err.message);
@@ -1152,16 +1158,7 @@ app.whenReady().then(async () => {
 
 	// Updater before the IPC handlers: update:check and the post-setup
 	// updater.configure() need it (started further below).
-	// Nur signierte Updates: ohne echten Public Key bleibt der Updater aus.
-	updater = new Updater({
-		serverUrl: store.get('server.url', ''),
-		apiKey: store.get('server.apiKey', ''),
-		log,
-		clientType: 'community',
-		product: 'community',
-		// Ed25519-Public-Key für signierte Updates (build/update-signing.pub).
-		publicKey: loadUpdatePublicKey({ appRoot: path.join(__dirname, '..', '..') }),
-	});
+	updater = new UpdateControl(system.update, { log });
 
 	// IPC Handler registrieren (from core)
 	const ipcCtx = {

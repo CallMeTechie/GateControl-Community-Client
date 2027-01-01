@@ -20,7 +20,7 @@ const from = (needle, length) => {
 describe('main.js DNS rules for device names', () => {
   it('one rule per zone of the server, only while the tunnel is up', () => {
     assert.match(from('async function syncPeerDnsRules(', 200), /await system\.names\.update\(\{ force \}\);/);
-    assert.match(from('system = createSystem(', 700), /const wgConfig = await wgService\.readConfig\(WG_CONFIG_FILE\);[^;]*return flow\.up \? \{ internalDns: store\.get\('tunnel\.internalDns'\), wgConfig \} : null;/);
+    assert.match(from('system = createSystem(', 1400), /const wgConfig = await wgService\.readConfig\(WG_CONFIG_FILE\);[^;]*return flow\.up \? \{ internalDns: store\.get\('tunnel\.internalDns'\), wgConfig \} : null;/);
   });
 
   it('on connect the rules are set anew', () => {

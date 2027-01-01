@@ -160,9 +160,9 @@ function install({ app, env }) {
     coversName() { return false; }
   }
 
-  stubModule(coreFile('src/services/wireguard-native'), FakeWireGuardService);
-  stubModule(coreFile('src/services/killswitch'), FakeKillSwitch);
-  stubModule(coreFile('src/services/rdp-allow'), FakeRdpAllow);
+  stubModule(coreFile('src/system/wireguard-native'), FakeWireGuardService);
+  stubModule(coreFile('src/system/killswitch'), FakeKillSwitch);
+  stubModule(coreFile('src/system/rdp-allow'), FakeRdpAllow);
   stubModule(coreFile('src/system/dns-policy'), FakeDnsPolicy);
 
   // ── The real monitor, its instance exposed: a test says that the connection was lost or the device disabled ──
@@ -189,7 +189,7 @@ function install({ app, env }) {
   stubModule(keyFile, { ...keyModule, loadUpdatePublicKey: () => testKey });
 
   // ── Real updater, isolated download dir, instance exposed ──
-  const updaterFile = coreFile('src/services/updater');
+  const updaterFile = coreFile('src/system/updater');
   const RealUpdater = require(updaterFile);
   // The updater starts the installer with child_process.spawn (detached,
   // --updated): recorded, and a child that keeps running (or refuses).
