@@ -1273,7 +1273,7 @@
         "drive": "Auf dem anderen Gerät steht die Nummer in den Drive-Einstellungen bei „Sicherheitszahl“.",
         "windows": "Am anderen PC: im geöffneten Tresor beim Zahnrad „Tresor-Sperre“.",
         "web": "Im Browser: im geöffneten Tresor unter „Notizbuch bearbeiten“.",
-        "android": "Am Handy: im geöffneten Tresor im Menü ⋮ unter „Sicherheitsnummer“."
+        "androidNotYet": "Die App am Handy zeigt ihre Nummer für Notizen noch nicht. Das kommt mit einem Update. Wechsle den Schlüssel erst danach."
       }
     }
   },

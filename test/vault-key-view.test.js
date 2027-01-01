@@ -160,4 +160,16 @@ describe('a new key of a vault (vault-key-view.js)', () => {
     await btn('ok').fire('click');
     assert.deepEqual(calls, ['take', 'remove', 'restore', 'geheim']);
   });
+
+  it('a phone in a notebook does not show its number yet: nothing to tick, only „Später“', () => {
+    const check = { devices: [{ deviceId: 'a', name: 'Kims Handy', platform: 'android', safetyNumber: '1 2 3 4' }, { deviceId: 'b', name: 'Büro-PC', platform: 'windows', safetyNumber: '5 6 7 8' }], recovery: true };
+    view.devices({ name: 'Versicherungen', check, notes: true, recover: async () => { throw new Error('no'); }, rotate: async () => { throw new Error('no'); }, done() {} });
+    assert.equal(btn('ok'), undefined);
+    assert.equal(btn('later').textContent, 'Später');
+    assert.equal(boxes().length, 1);
+    assert.ok(scrim().all().some((n) => n.textContent.includes('zeigt ihre Nummer für Notizen noch nicht')));
+    // in Drive the phone shows it: as before
+    view.devices({ name: 'Dokumente', check, recover: async () => ({ ok: true }), rotate: async () => ({ ok: true }), done() {} });
+    assert.deepEqual([boxes().length, btn('ok').disabled], [2, true]);
+  });
 });

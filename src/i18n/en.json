@@ -1273,7 +1273,7 @@
         "drive": "On the other device the number is in the Drive settings at “Safety number”.",
         "windows": "On the other PC: in the open vault at the gear “Vault lock”.",
         "web": "In the browser: in the open vault under “Edit notebook”.",
-        "android": "On the phone: in the open vault in the menu ⋮ under “Safety number”."
+        "androidNotYet": "The phone app does not show its number for notes yet. That comes with an update. Change the key only after that."
       }
     }
   },
