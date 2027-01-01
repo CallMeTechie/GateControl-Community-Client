@@ -168,17 +168,27 @@ test.describe('connect and disconnect', () => {
     await expect.poll(async () => (await status(page)).connected).toBe(true);
   });
 
-  test('another server that does not answer: nothing is built with the configuration of the one before', async ({ launchApp, mock }) => {
-    const { app, page, events } = await ready(launchApp, mock);
-    await start(page);
-    await expect.poll(async () => (await status(page)).connected).toBe(true);
-    await stop(page);
+  test('another server that does not answer: everything stays with the one before', async ({ launchApp, mock }) => {
+    const { page, events } = await ready(launchApp, mock);
     const before = count(events, 'wg.connect');
     const r = await page.evaluate(() => window.gatecontrol.server.setup({ url: 'https://127.0.0.1:9', apiKey: 'gc_x' }));
     expect(r.success).toBe(false);
     await start(page);
+    await expect.poll(async () => (await status(page)).connected).toBe(true);
+    expect(count(events, 'wg.connect')).toBe(before + 1);
+    expect((await status(page)).endpoint).toBe(mock.url);
+  });
+
+  test('set up, and the server gives no configuration yet: a sentence, no tunnel', async ({ launchApp, mock }) => {
+    const { app, page, events } = await launchApp();
+    await set(app, { tunnel: 'works' });
+    const held = mock.holdConfig();
+    await setupWithApiKey(page, mock);
+    await start(page);
+    await held.arrived;
+    held.release();
     await expect.poll(() => toasts(app)).toMatch(/noch kein VPN eingerichtet|no VPN is set up/i);
-    expect(count(events, 'wg.connect')).toBe(before);
+    expect(count(events, 'wg.connect')).toBe(0);
     expect((await status(page)).connected).toBe(false);
   });
 
