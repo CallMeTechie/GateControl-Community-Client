@@ -108,6 +108,7 @@ describe('a new key of a vault (vault-key-view.js)', () => {
       },
       done: (r) => { done = r; },
     });
+    assert.ok(scrim().all().some((n) => n.textContent.includes('in den Drive-Einstellungen bei „Sicherheitszahl“')), 'where to find it there');
     await tick(boxes()[0]);
     assert.equal(btn('ok').disabled, true);
     const input = scrim().find('input').find((i) => i.attrs.type === 'text');

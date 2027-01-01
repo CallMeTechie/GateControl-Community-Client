@@ -214,6 +214,8 @@
 					...check.devices.map((x) => el('div', { class: 'vt-safety-box', 'data-device': x.deviceId }, [
 						el('div', null, [icon('device'), el('span', { text: x.name || t('vaultKey.devices.unnamed') })]),
 						number(x.safetyNumber),
+						// where the other device shows its own number
+						el('span', { class: 'vt-hint', text: t(`vaultKey.devices.where.${!notes ? 'drive' : x.platform === 'android' || x.platform === 'windows' ? x.platform : 'web'}`) }),
 						tick(t('vaultKey.devices.same'), (on) => { if (on) ticked.add(x.deviceId); else ticked.delete(x.deviceId); paint(); }),
 					])),
 					field,

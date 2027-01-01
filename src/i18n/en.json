@@ -1268,7 +1268,13 @@
       "keep": "Enter the current one after all",
       "ok": "Create",
       "subNotes": "New notes in “{{ name }}” get it. You have not confirmed these devices here yet.",
-      "subNotesNone": "New notes in “{{ name }}” get it."
+      "subNotesNone": "New notes in “{{ name }}” get it.",
+      "where": {
+        "drive": "On the other device the number is in the Drive settings at “Safety number”.",
+        "windows": "On the other PC: in the open vault at the gear “Vault lock”.",
+        "web": "In the browser: in the open vault under “Edit notebook”.",
+        "android": "On the phone: in the open vault in the menu ⋮ under “Safety number”."
+      }
     }
   },
   "vaultLost": {
