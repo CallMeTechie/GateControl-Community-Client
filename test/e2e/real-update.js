@@ -211,10 +211,8 @@ async function probe() {
   console.log(ps("whoami; (Get-Process -Id $PID).SessionId; query session; Get-Process explorer -ErrorAction SilentlyContinue | Select-Object Id, SessionId | Out-String; (Get-CimInstance Win32_VideoController).Name; [Environment]::UserInteractive; (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA"));
   const out = (name) => path.join(TEMP, `probe-${name}.txt`);
   const ways = {
-    plain: () => spawn(EXE, [], { detached: true, stdio: ['ignore', fs.openSync(out('plain'), 'a'), fs.openSync(out('plain'), 'a')], env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1' } }),
-    switch: () => spawn(EXE, ['--disable-gpu-sandbox'], { detached: true, stdio: 'ignore' }),
-    explorer: () => spawn('explorer.exe', [EXE], { detached: true, stdio: 'ignore' }),
-    task: () => ps("$a = New-ScheduledTaskAction -Execute $env:GC_FILE; $p = New-ScheduledTaskPrincipal -UserId (whoami) -LogonType Interactive -RunLevel Highest; Register-ScheduledTask -TaskName gcprobe -Action $a -Principal $p -Force | Out-Null; Start-ScheduledTask gcprobe", { GC_FILE: EXE }),
+    desktop: () => ps("(New-Object -ComObject Shell.Application).Windows() | Out-Null; explorer.exe $env:GC_FILE", { GC_FILE: EXE }),
+    shell: () => spawn('explorer.exe', [EXE], { detached: true, stdio: 'ignore' }),
   };
   for (const [name, start] of Object.entries(ways)) {
     try { start(); } catch (e) { say(`${name}: ${e.message.slice(0, 300)}`); continue; }
