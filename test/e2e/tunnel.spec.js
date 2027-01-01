@@ -363,6 +363,19 @@ test.describe('connect and disconnect', () => {
     expect(await clickTrayItem('^(Verbinden|Connect)$')).toBe(false);
   });
 
+  test('a restart of the tunnel: the kill switch blocks all the time', async ({ launchApp, mock }) => {
+    const { page, events } = await up(launchApp, mock, { killSwitch: true });
+    for (const change of ['the same', 'a new configuration']) {
+      if (change !== 'the same') mock.newConfig();
+      const seen = events().length;
+      await page.evaluate(() => window.gatecontrol.tunnel.reconnect());
+      await expect.poll(() => status(page), { timeout: 15000 }).toMatchObject({ connected: true, blocking: true });
+      const since = events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|wg\.(dis)?connect)/.test(t));
+      expect(since, change).not.toContain('killswitch.disable');
+      expect(since.indexOf('killswitch.enable'), 'let through before the change').toBeLessThan(since.indexOf('wg.disconnect'));
+    }
+  });
+
   test('a restart that fails goes on quietly; the kill switch blocks', async ({ launchApp, mock }) => {
     const { app, page } = await up(launchApp, mock, { killSwitch: true });
     await app.evaluate(() => { globalThis.__gcE2E.toasts.length = 0; });

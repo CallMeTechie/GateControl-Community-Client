@@ -1,5 +1,8 @@
 {
   "ui": {
+    "update": {
+      "confirm": "Then confirm the question of Windows, otherwise GateControl does not start again."
+    },
     "start": {
       "failed": "GateControl could not start",
       "again": "Start GateControl again. If the error comes back, ask your administrator for help.",

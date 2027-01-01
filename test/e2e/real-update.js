@@ -12,6 +12,7 @@
 //   2. A finds B at a test server (https, signed manifest), loads it into its folder, checks it, starts it → B runs, the same,
 //      with its window and without the VPN, as A was
 //   3. the installer of B by hand → its last page waits for the person
+//   4. an update after which Windows refuses to start the app → the last page is there again, and its button starts it
 //
 // The window is driven through Chromium's own debugging port. Two things differ from a release, both only in the test builds: the public
 // key, and the fuse that lets NODE_EXTRA_CA_CERTS name the certificate of the test server.
@@ -104,7 +105,7 @@ async function open() {
 const settings = (page) => page.evaluate(() => window.gatecontrol.config.getAll());
 
 /** The installer has put its files there. page: somebody has to press the button on its last page; otherwise nothing is pressed. */
-async function arrived(want, before, { page = false } = {}) {
+async function arrived(want, before, { page = false, updated = !page } = {}) {
   await until(`the files are those of ${want}`, () => version() === want, 180000);
   if (page) {
     const button = await until('the installer shows its last page', () => { const t = installerButton(); return t && /finish|fertig/i.test(t) && t; }, 120000);
@@ -115,7 +116,7 @@ async function arrived(want, before, { page = false } = {}) {
   const running = await until('the app was started by the installer', () => { const m = mains(); return m.length && m; }, 120000);
   await until('no installer is left', () => installers().length === 0, 60000);
   must(running.every((p) => !before.includes(idOf(p))), `${want} runs, the installer has ended${page ? '' : ' by itself'}`);
-  must(running[0].line.includes('--updated') === !page, running.map((p) => p.line).join(' | '));
+  must(running[0].line.includes('--updated') === updated, running.map((p) => p.line).join(' | '));
   await sleep(20000);
   const later = mains();
   must(later.length === 1, `after 20 s exactly one runs (${later.length})`);
@@ -220,6 +221,17 @@ async function run() {
   asPerson(installerOf('dist-b'));
   await arrived(B, [], { page: true });
   must(!visible(), 'an ordinary start: in the background, as the settings say');
+  await endApp();
+
+  // ── 4. an update, and Windows does not let the app start: as if somebody says no to its question ──
+  const refuse = (on) => ps("Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' ValidateAdminCodeSignatures $env:GC_ON -Type DWord", { GC_ON: on ? '1' : '0' });
+  asPerson(installerOf('dist-b'), '--updated');
+  await until('the installer runs', () => installers().length > 0, 30000);
+  refuse(true); // no rights for programs that are not signed for Windows: the app is one of them
+  const button = await until('the installer shows its last page', () => { const t = installerButton(); return t && /finish|fertig/i.test(t) && t; }, 180000);
+  must(mains().length === 0, `the app was not started, „${button}“ is there again`);
+  refuse(false);
+  await arrived(B, [], { page: true, updated: true });
   await endApp();
   await mock.close();
   say('done');

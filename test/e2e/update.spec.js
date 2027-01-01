@@ -84,6 +84,7 @@ test.describe('signed auto-update', () => {
     { what: 'connected', connected: true, back: true, hidden: true, settings: { 'tunnel.autoConnect': false, 'app.startMinimized': false } },
     { what: 'disconnected by the person', connected: false, back: false, hidden: false, settings: { 'tunnel.autoConnect': true, 'app.startMinimized': true } },
     { what: 'disconnected in the tray', connected: false, tray: true, back: false, hidden: true, settings: { 'tunnel.autoConnect': true, 'app.startMinimized': false } },
+    { what: 'cancelled, the policy prescribes the kill switch', policy: true, cancelled: true, connected: false, back: false, blocked: true, hidden: true, settings: { 'tunnel.autoConnect': false, 'app.startMinimized': false } },
     { what: 'without a connection, blocked', connected: false, lost: true, back: true, hidden: true, settings: { 'tunnel.autoConnect': false, 'app.startMinimized': false } },
   ]) {
     test(`after the update the app is back: ${was.what}, window ${was.hidden ? 'hidden' : 'open'}`, async ({ launchApp, mock, offerUpdate }) => {
@@ -100,6 +101,17 @@ test.describe('signed auto-update', () => {
       await expect.poll(async () => (await status(one.page)).connected).toBe(!!(was.connected || was.tray));
       if (was.tray) expect(await one.clickTrayItem('^(Trennen|Disconnect)$')).toBe(true);
       await expect.poll(async () => (await status(one.page)).connected).toBe(was.connected);
+      if (was.policy) {
+        mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false }, 'e2e0000000000071');
+        await one.page.evaluate(() => window.gatecontrol.policy.refresh());
+      }
+      if (was.cancelled) {
+        await one.app.evaluate(() => { globalThis.__gcE2E.noHandshake = true; });
+        await one.page.evaluate(() => { window.gatecontrol.tunnel.connect(); });
+        await expect.poll(async () => (await status(one.page)).blocking).toBe(true);
+        await one.page.evaluate(() => window.gatecontrol.tunnel.disconnect());
+        await expect.poll(async () => { const s = await status(one.page); return `${s.connected} ${s.blocking} ${s.status}`; }).toBe('false true disconnected');
+      }
       if (was.lost) {
         await one.app.evaluate(() => { globalThis.__gcE2E.tunnel = null; });
         await one.page.evaluate(() => { window.gatecontrol.tunnel.connect(); });
@@ -115,7 +127,7 @@ test.describe('signed auto-update', () => {
       const two = await launchApp({ again: one.dir, state: { tunnel: 'works' }, args: ['--updated'], show: false });
       await two.page.waitForTimeout(6000); // connecting by itself starts after 2 s
       expect(await visible(two.app)).toBe(!was.hidden);
-      expect(await status(two.page)).toMatchObject({ connected: was.back, blocking: was.back });
+      expect(await status(two.page)).toMatchObject({ connected: was.back, blocking: was.blocked ?? was.back });
       await two.app.close();
 
       // once only: the next start is an ordinary one
@@ -125,6 +137,31 @@ test.describe('signed auto-update', () => {
       expect((await status(three.page)).connected).toBe(was.settings['tunnel.autoConnect']);
     });
   }
+
+  test('the first start after the update breaks off: the next one still knows what was before', async ({ launchApp, mock, offerUpdate }) => {
+    test.setTimeout(90000);
+    offerUpdate('valid');
+    const one = await launchApp({ state: { tunnel: 'works' } });
+    await setupWithApiKey(one.page, mock);
+    await one.page.evaluate(async () => {
+      await window.gatecontrol.config.set('tunnel.autoConnect', false);
+      await window.gatecontrol.tunnel.connect();
+    });
+    const connected = (page) => page.evaluate(async () => (await window.gatecontrol.tunnel.getStatus()).connected);
+    await expect.poll(() => connected(one.page)).toBe(true);
+    await one.runScheduledUpdateCheck();
+    expect(await one.clickTrayItem(escapeRegExp(OFFERED_VERSION))).toBe(true);
+    await expectQuit(one.exited);
+
+    const broken = await launchApp({ again: one.dir, state: { startFails: true }, args: ['--updated'], window: false });
+    expect(await broken.exited).toBe(1);
+    const next = await launchApp({ again: one.dir, state: { tunnel: 'works' }, show: false }); // by hand
+    await expect.poll(() => connected(next.page), { timeout: 15000 }).toBe(true);
+    await next.app.close();
+    const last = await launchApp({ again: one.dir, state: { tunnel: 'works' }, show: false });
+    await last.page.waitForTimeout(4000);
+    expect(await connected(last.page)).toBe(false);
+  });
 
   test('a second start while the app is still ending does not use up what was before the update', async ({ launchApp, mock, offerUpdate }) => {
     test.setTimeout(90000);
