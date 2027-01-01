@@ -1110,7 +1110,7 @@
 		network: 'vault.err.offline', timeout: 'vault.err.offline', not_configured: 'vault.err.offline', offline: 'vault.err.offline',
 		locked: 'vault.err.locked', wrong_password: 'vault.err.wrongPassword', recovery_key: 'vault.err.recoveryKey',
 		weak_password: 'vault.err.weakPassword', read_only: 'vault.err.readOnly', forbidden: 'vault.err.forbidden',
-		too_large: 'vault.err.tooLarge', last_manager: 'vault.err.lastManager', rekeying: 'vault.err.rekeying',
+		too_large: 'vault.err.tooLarge', last_manager: 'vault.err.lastManager', rekeying: 'vault.err.rekeying', key_check: 'vault.err.keyCheck', safety: 'vault.err.safety',
 		limit: 'vault.err.limit', exists: 'vault.err.exists', not_found: 'vault.err.notFound', no_account: 'vault.err.noAccount',
 		empty: 'vault.err.empty', unsupported: 'vault.err.unsupported', remember_failed: 'vault.err.rememberFailed',
 		not_remembered: 'vault.err.rememberFailed', import_encrypted: 'vault.import.encrypted', import_unknown: 'vault.import.unknown',
