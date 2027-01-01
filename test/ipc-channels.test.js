@@ -13,6 +13,7 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
 const fs = require('node:fs');
+const { win, trusted } = require('./ipc-window');
 
 const ROOT = path.join(__dirname, '..');
 const CORE_PKG = '@gatecontrol/client-core';
@@ -106,7 +107,8 @@ describe('Community IPC channels', { skip }, () => {
 			on() {},
 		};
 		const stored = {};
-		registerBaseHandlers(ipcMain, {
+		registerBaseHandlers(trusted(ipcMain), {
+			alsoFrom: () => win,
 			app: { getVersion: () => '1.0.0', setLoginItemSettings() {} },
 			dialog: {},
 			getMainWindow: () => null,

@@ -8,6 +8,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
+const { from } = require('./ipc-window');
 
 const { setupVaultQuick, ACCELERATOR } = require('../src/main/vault-quick');
 
@@ -27,6 +28,7 @@ function fakes() {
       this.protected = false;
       this.bounds = null;
       this.webContents = Object.assign(new EventEmitter(), {
+        mainFrame: {},
         send: (ch, p) => this.sent.push([ch, p]),
         isLoading: () => false,
         setWindowOpenHandler: (fn) => { this.openHandler = fn; },
@@ -165,7 +167,7 @@ describe('Vault quick search window', () => {
     const w = windows[0];
     ipc.emit('vault-quick:hide', { sender: {} });
     assert.ok(w.visible, 'another window cannot hide it');
-    ipc.emit('vault-quick:hide', { sender: w.webContents });
+    ipc.emit('vault-quick:hide', from(w));
     assert.equal(w.visible, false);
     q.show();
     let prevented = false;
@@ -193,17 +195,19 @@ describe('Vault quick search window', () => {
       return new Promise((r) => { release = r; });
     };
     const handler = ipc.handlers.get('vault-quick:hello');
-    assert.deepEqual(await handler({ sender: {} }), { ok: false, code: 'invalid' }, 'only the quick window itself');
-    const p = handler({ sender: w.webContents });
+    assert.throws(() => handler({ sender: {} }), /not from this window/, 'only the quick window itself');
+    assert.equal(q.windowFor('vault:entries'), w);
+    assert.equal(q.windowFor('vault:entry'), null);
+    const p = handler(from(w));
     assert.deepEqual(seen, [[false, true]]);
     assert.equal(w.visible, true, 'the Hello dialog taking the focus does not hide the window');
-    assert.deepEqual(await handler({ sender: w.webContents }), { ok: false, code: 'busy' });
+    assert.deepEqual(await handler(from(w)), { ok: false, code: 'busy' });
     release({ unlocked: true });
     assert.deepEqual(await p, { ok: true, status: { unlocked: true } });
     assert.deepEqual(w.onTop, [true, 'pop-up-menu']);
     assert.equal(q.helloPrompting(), false);
     vault.unlockHello = async () => { throw Object.assign(new Error('x'), { code: 'hello_cancelled' }); };
-    assert.deepEqual(await handler({ sender: w.webContents }), { ok: false, code: 'hello_cancelled' });
+    assert.deepEqual(await handler(from(w)), { ok: false, code: 'hello_cancelled' });
     w.emit('blur');
     assert.equal(w.visible, false, 'blur hides again afterwards');
     q.stop();

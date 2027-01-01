@@ -20,6 +20,11 @@
 
 'use strict';
 
+const { guardIpc } = require('@gatecontrol/client-core/src/ipc/sender');
+
+/** What its page may ask of the handlers of the main window. */
+const CHANNELS = new Set(['vault:status', 'vault:unlock', 'vault:unlockRemembered', 'vault:entries', 'vault:copy', 'vault:totp', 'vault:touch', 'shell:open-external']);
+
 const ACCELERATOR = 'Control+Alt+P';
 const WIDTH = 640;
 const HEIGHT = 440;
@@ -46,7 +51,7 @@ const HIDDEN_LOCK_MS = 30 * 1000;
  *   main window is not on screen either (the clipboard is cleared after 30 s, a copy must still be pasted)
  */
 function setupVaultQuick({
-  BrowserWindow, globalShortcut, screen, ipcMain, vault, preload, html, getTheme, getLocale, log,
+  BrowserWindow, globalShortcut, screen, ipcMain: electronIpc, vault, preload, html, getTheme, getLocale, log,
   accelerator = ACCELERATOR, sandbox = false, isMainVisible = () => false, hiddenLockMs = HIDDEN_LOCK_MS,
 }) {
   let win = null;
@@ -173,13 +178,14 @@ function setupVaultQuick({
     }
   }
 
+  const ipcMain = guardIpc(electronIpc, () => win, { log });
   const onState = (st) => sync(st);
-  const onHide = (e) => { if (win && e && e.sender === win.webContents) hide(); };
+  const onHide = () => hide();
   const alive = () => win && !(typeof win.isDestroyed === 'function' && win.isDestroyed());
 
   /** Windows Hello from the quick search (its own page only) → { ok, status } | { ok: false, code }. */
-  async function onHello(e) {
-    if (!alive() || !e || e.sender !== win.webContents) return { ok: false, code: 'invalid' };
+  async function onHello() {
+    if (!alive()) return { ok: false, code: 'invalid' };
     if (typeof vault.unlockHello !== 'function') return { ok: false, code: 'hello_off' };
     if (prompting) return { ok: false, code: 'busy' };
     prompting = true;
@@ -204,7 +210,7 @@ function setupVaultQuick({
       started = true;
       vault.on('state', onState);
       ipcMain.on('vault-quick:hide', onHide);
-      if (typeof ipcMain.handle === 'function') ipcMain.handle('vault-quick:hello', onHello);
+      if (typeof electronIpc.handle === 'function') ipcMain.handle('vault-quick:hello', onHello);
       sync(vault.status());
     },
     stop() {
@@ -213,7 +219,7 @@ function setupVaultQuick({
       quitting = true;
       vault.removeListener('state', onState);
       ipcMain.removeListener('vault-quick:hide', onHide);
-      if (typeof ipcMain.removeHandler === 'function') ipcMain.removeHandler('vault-quick:hello');
+      if (typeof electronIpc.removeHandler === 'function') ipcMain.removeHandler('vault-quick:hello');
       sync(null);
       if (win && !(typeof win.isDestroyed === 'function' && win.isDestroyed())) win.destroy();
       win = null;
@@ -223,6 +229,8 @@ function setupVaultQuick({
     hide,
     isRegistered: () => registered,
     helloPrompting: () => prompting,
+    /** Its window for the channels its preload calls (vault-quick-preload.js), else null. */
+    windowFor: (channel) => (CHANNELS.has(channel) ? win : null),
     window: () => win,
   };
 }
