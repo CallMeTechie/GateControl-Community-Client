@@ -388,7 +388,7 @@ function updateUI() {
 		btnText.textContent = t('action.cancel');
 	} else if (ui === 'error') {
 		el.statusLabel.textContent = t('ui.hero.error');
-		el.heroSub.textContent = t('ui.hero.subError');
+		el.heroSub.textContent = blocking ? t('ui.hero.subOffKs') : t('ui.hero.subError');
 		btnText.textContent = t('ui.hero.retry');
 		el.heroError.textContent = '';
 		if (state.error) {

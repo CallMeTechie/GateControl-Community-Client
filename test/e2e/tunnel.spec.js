@@ -266,6 +266,7 @@ test.describe('connect and disconnect', () => {
         else await app.evaluate(() => { const m = globalThis.__gcE2E.monitor; m.stop(); m.onDisconnect(); });
         await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
         await expect.poll(async () => (await status(page)).blocking).toBe(true);
+        await expect(page.locator('#sb-ks')).not.toHaveText(/gerade nicht|not blocking/);
         if (where === 'tray') expect(await clickTrayItem('^(Abbrechen|Cancel)$')).toBe(true);
         else { await page.waitForTimeout(SETTLED); await page.locator(where).click(); }
         await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
@@ -329,6 +330,7 @@ test.describe('connect and disconnect', () => {
       await set(app, { tunnel: null });
       await page.locator('#connect-btn').click();
       await expect(page.locator('#hero-cancel-btn')).toBeVisible();
+      await expect(page.locator('#hero-sub')).toHaveText(/blockiert|blocked/);
       expect((await status(page)).blocking).toBe(true);
       if (where === 'tray') expect(await clickTrayItem('^(Abbrechen|Cancel)$')).toBe(true);
       else await page.locator(where).click();
@@ -456,8 +458,8 @@ test.describe('connect and disconnect', () => {
     test.setTimeout(120000);
     const one = await ready(launchApp, mock, { killSwitch: true });
     await one.app.close();
+    const before = count(one.events, 'wg.connect');
     const { app, page, events } = await launchApp({ again: one.dir, state: { tunnel: 'works', noHandshake: true } });
-    const before = count(events, 'wg.connect');
     await expect.poll(() => count(events, 'wg.connect'), { timeout: 20000 }).toBe(before + 1);
     const seen = new Set();
     for (let i = 0; i < 90 && count(events, 'wg.connect') < before + 2; i++) { // through the first failure and the pause after it

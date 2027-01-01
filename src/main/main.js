@@ -424,7 +424,10 @@ const flow = createConnectionFlow({
 	killSwitch: {
 		wanted: () => store.get('tunnel.killSwitch', false) === true,
 		enabled: () => killSwitch.enabled === true,
-		enable: () => killSwitch.enable(),
+		enable: async () => {
+			await killSwitch.enable();
+			broadcastState(tunnelStatus()); // das Fenster sagt schon beim Verbinden, dass er sperrt
+		},
 	},
 	// Erst wenn der Server geantwortet hat, steht das VPN: Der Adapter entsteht auch mit einer Konfiguration, die nicht mehr gilt.
 	// Wartet niemand davor, bekommt ein langsamer Server mehr Zeit.
