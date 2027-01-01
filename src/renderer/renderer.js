@@ -318,7 +318,9 @@ $('#btn-close').addEventListener('click', () => win.close());
 
 // ── Tunnel State Updates ─────────────────────────────────
 tunnel.onState((newState) => {
+	const redirected = state.redirectedTo;
 	state = { ...state, ...newState };
+	if (state.redirectedTo !== redirected) renderRedirect(); // not with every stats broadcast: the button keeps the focus
 	if (isConnected() && activePermissions.traffic) {
 		pushBandwidthSample(state.rxSpeed || 0, state.txSpeed || 0);
 	} else if (!isConnected()) {
@@ -331,6 +333,7 @@ tunnel.onState((newState) => {
 tunnel.getStatus().then(async (s) => {
 	if (s) {
 		state = { ...state, ...s };
+		renderRedirect();
 		updateUI();
 		if (s.connected) {
 			await loadPermissions();
@@ -1455,6 +1458,38 @@ $('#support-send').addEventListener('click', async () => {
 	}
 	btn.disabled = false;
 });
+
+// ── Der Server leitet um ────────────────────────────────
+/** state.redirectedTo: the address the server sends the app to (from outside: shown as text, never as a link). */
+function renderRedirect() {
+	const slot = $('#redirect-slot');
+	const to = typeof state.redirectedTo === 'string' ? state.redirectedTo : '';
+	slot.textContent = '';
+	if (!to) return;
+	const box = document.createElement('div');
+	box.id = 'redirect-banner';
+	box.className = 'notice notice-warn';
+	box.setAttribute('role', 'status');
+	box.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4M12 17h.01"></path></svg>';
+	const body = document.createElement('div');
+	body.className = 'grow';
+	const head = document.createElement('strong');
+	head.textContent = t('ui.redirect.title');
+	const text = document.createElement('div');
+	text.id = 'redirect-text';
+	text.className = 'muted';
+	text.style.overflowWrap = 'anywhere';
+	text.textContent = t('ui.redirect.text', { address: to });
+	body.append(head, text);
+	const go = document.createElement('button');
+	go.type = 'button';
+	go.id = 'redirect-settings';
+	go.className = 'btn btn-sec';
+	go.textContent = t('ui.redirect.open');
+	go.addEventListener('click', () => { navigateTo('settings'); selectSettingsTab('conn'); });
+	box.append(body, go);
+	slot.appendChild(box);
+}
 
 // ── Peer-Ablauf-Warnung ─────────────────────────────────
 peer.onExpiry((info) => {

@@ -151,6 +151,8 @@ async function startMockServer() {
     return entry;
   }
 
+  const tokens = new Set([API_TOKEN]); // the devices set up at this server
+  let redirect = null; // the address it sends every request of the app to
   const server = https.createServer({ cert, key }, (req, res) => {
     const url = new URL(req.url, 'https://127.0.0.1');
     const chunks = [];
@@ -185,6 +187,7 @@ async function startMockServer() {
       if (url.pathname === '/nominatim/reverse') return json(200, geocode.reverse);
 
       if (!url.pathname.startsWith('/api/v1/client/')) return json(404, { ok: false });
+      if (redirect) { res.writeHead(302, { Location: `${redirect}${url.pathname}` }); return res.end(); }
       const route = url.pathname.slice('/api/v1/client/'.length);
 
       if (route === 'config' && heldConfig) {
@@ -196,7 +199,7 @@ async function startMockServer() {
       if (route === 'config/check' && config) return json(200, url.searchParams.get('hash') === 'e2e-new' ? { ok: true, updated: false } : { ok: true, updated: true, config, hash: 'e2e-new' });
 
       if (route === 'push' || route.startsWith('push/')) {
-        if (req.headers['x-api-token'] !== API_TOKEN) return json(401, { ok: false, error: 'unauthorized' });
+        if (!tokens.has(req.headers['x-api-token'])) return json(401, { ok: false, error: 'unauthorized' });
         if (!push) return json(404, { ok: false, error: 'not_found' });
         if (route === 'push' && req.method === 'GET') {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -257,7 +260,7 @@ async function startMockServer() {
       if (route === 'enroll') {
         return json(200, { ok: true, token: API_TOKEN, peerId: PEER_ID, config: null });
       }
-      if (req.headers['x-api-token'] !== API_TOKEN) return json(401, { ok: false, error: 'unauthorized' });
+      if (!tokens.has(req.headers['x-api-token'])) return json(401, { ok: false, error: 'unauthorized' });
 
       // DNS protection of the VPN devices: the plugin's app API (status, pause, resume).
       if (dns && dns.handle({ method: req.method, route, raw, query: Object.fromEntries(url.searchParams) }, json)) return undefined;
@@ -335,6 +338,10 @@ async function startMockServer() {
     token: API_TOKEN,
     peerId: PEER_ID,
     requests,
+    /** One more device token, as after setting this PC up anew. */
+    addToken(token) { tokens.add(token); },
+    /** The server sends the app to another address from now on (null: answers itself again). */
+    setRedirect(origin) { redirect = origin; },
     setUpdate(offer) { update = offer; },
     /** The admin has changed the configuration: another address of this device. */
     setPeerEnabled(on) { peerEnabled = on; },
