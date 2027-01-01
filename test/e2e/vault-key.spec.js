@@ -179,9 +179,21 @@ test.describe('a new key of a vault', () => {
       await v.save({ vaultId: p.id, data: { type: 'note', title: 'Eigenes', notes: 'geheim' } });
       await v.sync();
     });
-    srv.accounts.clear(); srv.vaults.clear(); srv.items.clear();
+    // gone, and there again while the question about the copy is open: the dialog closes, the copy stays
+    const acc = new Map(srv.accounts);
+    srv.accounts.clear();
     await page.evaluate(() => window.gatecontrol.vault.sync());
     const bar = page.locator('#page-vault .vk-bar[data-gone]');
+    await bar.locator('button').click();
+    await act(page, 0).click();
+    await expect(dialog(page)).toContainText('Kopie auf diesem PC entfernen');
+    for (const [k, v] of acc) srv.accounts.set(k, v);
+    await page.evaluate(() => window.gatecontrol.vault.sync());
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator('#vault-list')).toContainText('Eigenes');
+    srv.accounts.clear(); srv.vaults.clear(); srv.items.clear();
+    await page.evaluate(() => window.gatecontrol.vault.sync());
     await expect(bar).toHaveAttribute('data-gone', 'none');
     await expect(page.locator('#vault-list')).toContainText('Eigenes');
     // locked and opened again with the same password

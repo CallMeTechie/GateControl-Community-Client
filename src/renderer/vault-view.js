@@ -306,7 +306,7 @@
 		let keyView = null;
 		let dlg = null;
 		/** A modal dialog: { title, sub?, body: [nodes], actions: [{ label, cls, run, id? }] } → { close, el, buttons }. */
-		function dialog({ title, sub, body, actions, onClose }) {
+		function dialog({ title, sub, body, actions, onClose, gone }) {
 			closeDialog();
 			const buttons = {};
 			const box = el('div', { class: 'card vt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
@@ -329,7 +329,7 @@
 			const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeDialog(); } };
 			document.addEventListener('keydown', esc, true);
 			rootEl.appendChild(scrim);
-			dlg = { scrim, esc, onClose };
+			dlg = { scrim, esc, onClose, gone };
 			const focus = box.querySelector('input, select, textarea, [role="option"]:not([disabled]), .vt-dlg-actions .btn-pri') || box.querySelector('button');
 			if (focus) setTimeout(() => focus.focus(), 0);
 			return { close: closeDialog, el: box, buttons };
@@ -403,6 +403,8 @@
 		function setStatus(st) {
 			const was = S.status;
 			S.status = st;
+			// a dialog about the missing account: the server's answer is another one now, what it says does not hold any more
+			if (dlg && dlg.gone && dlg.gone !== st.gone) closeDialog();
 			if (typeof o.onStatus === 'function') { try { o.onStatus(st); } catch { /* app */ } }
 			if (was && was.unlocked && !st.unlocked) wipe();
 			if (!st.unlocked) S.dataRev = null;

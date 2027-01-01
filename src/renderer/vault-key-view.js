@@ -288,11 +288,12 @@
 		}
 
 		/** A copy here goes: asked once more, the box never ticked beforehand. */
-		function removeDialog({ title, sub, sure: label, remove, done }) {
+		function removeDialog({ title, sub, sure: label, gone = null, remove, done }) {
 			let sure = false;
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const d = open({
 				title,
+				gone,
 				sub,
 				body: [tick(label, (on) => { sure = on; paint(); }), err],
 				actions: [
@@ -319,7 +320,7 @@
 		}
 
 		/** The entries as an encrypted file: save(password) → { ok, count }; then() opens what was there before. */
-		function exportDialog({ save, done, then }) {
+		function exportDialog({ gone = null, save, done, then }) {
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const input = el('input', { class: 'inp', type: 'password', id: `vk-p${++nid}`, autocomplete: 'off' });
 			const go = async () => {
@@ -330,6 +331,7 @@
 			input.addEventListener('input', () => { err.textContent = ''; paint(); });
 			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
 			const d = open({
+				gone,
 				title: t('vaultExport.title'),
 				sub: t('vaultExport.text'),
 				body: [el('div', { class: 'field' }, [el('label', { for: input.id, text: t('vaultExport.password') }), input]), err],
@@ -356,6 +358,7 @@
 				if (r && r.ok) { input.value = ''; d.close(); if (done) done('restored'); }
 			};
 			const d = open({
+				gone, // (the page closes it when the server's answer about the account changes)
 				title: t(`vaultAccount.${gone}.title`),
 				sub: t(`vaultAccount.${gone}.sub`),
 				body: [
@@ -365,9 +368,9 @@
 					err,
 				],
 				actions: [
-					{ id: 'remove', label: t('vaultLost.remove'), cls: 'btn-danger vk-left', run: () => { d.close(); removeDialog({ title: t('vaultAccount.confirm.title'), sub: plural('vaultAccount.confirm.sub', count), sure: t('vaultAccount.confirm.sure'), remove, done }); } },
+					{ id: 'remove', label: t('vaultLost.remove'), cls: 'btn-danger vk-left', run: () => { d.close(); removeDialog({ title: t('vaultAccount.confirm.title'), sub: plural('vaultAccount.confirm.sub', count), sure: t('vaultAccount.confirm.sure'), gone, remove, done }); } },
 					{ id: 'later', label: t('vaultLost.later'), cls: 'btn-ghost', run: () => d.close() },
-					...(gone === 'other' ? [{ id: 'save', label: t('vaultExport.button'), cls: 'btn-pri', run: () => { d.close(); exportDialog({ save, done: (x) => { if (done) done('saved', x); }, then: () => account(a) }); } }] : []),
+					...(gone === 'other' ? [{ id: 'save', label: t('vaultExport.button'), cls: 'btn-pri', run: () => { d.close(); exportDialog({ gone, save, done: (x) => { if (done) done('saved', x); }, then: () => account(a) }); } }] : []),
 					...(gone === 'none' ? [{ id: 'ok', label: t('vaultAccount.restore'), cls: 'btn-pri', run: again }] : []),
 				],
 			});
