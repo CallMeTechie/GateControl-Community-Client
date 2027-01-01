@@ -152,6 +152,7 @@
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_WG_Endpoint
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_WG_Endpoint_In
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_API
+  !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_API_Server
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_VPN_Out
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_VPN_Subnet
   !insertmacro GC_NETSH_DELETE_KS_RULE ${PREFIX}_Allow_VPN_DNS
@@ -418,29 +419,31 @@
     Push $1
     Push $2
     Push $3
-    StrCpy $2 0
-    StrCpy $3 0
+    Push $4
+    System::Call 'kernel32::GetTickCount() i .r3' ; Beginn
+    StrCpy $2 $3 ; zuletzt war die Frage offen
     ${Do}
       Sleep 1000
-      IntOp $3 $3 + 1
-      nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
+      nsExec::Exec `"$SYSDIR\cmd.exe" /C $SYSDIR\tasklist.exe /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
       Pop $1
       ${If} $1 == 0
         StrCpy $0 1
         ${ExitDo}
       ${EndIf}
       StrCpy $0 0
-      ${If} $3 >= 600
+      System::Call 'kernel32::GetTickCount() i .r4'
+      IntOp $1 $4 - $3
+      ${If} $1 >= 600000
         ${ExitDo}
       ${EndIf}
-      nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq consent.exe" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"consent.exe\""`
+      nsExec::Exec `"$SYSDIR\cmd.exe" /C $SYSDIR\tasklist.exe /FI "IMAGENAME eq consent.exe" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"consent.exe\""`
       Pop $1
       ${If} $1 == 0
-        StrCpy $2 0
-      ${Else}
-        IntOp $2 $2 + 1
+        StrCpy $2 $4
       ${EndIf}
-    ${LoopUntil} $2 >= 15
+      IntOp $1 $4 - $2
+    ${LoopUntil} $1 >= 15000
+    Pop $4
     Pop $3
     Pop $2
     Pop $1
