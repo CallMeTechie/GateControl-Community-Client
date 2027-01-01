@@ -46,12 +46,26 @@ const DIR = path.join(process.env.ProgramFiles || 'C:\\Program Files', pkg.build
 const EXE = path.join(DIR, `${pkg.build.productName}.exe`);
 const ps = (script, env = {}) => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', env: { ...process.env, ...env } }).trim();
 const list = (script, env) => { const t = ps(`ConvertTo-Json -Compress -Depth 3 @(${script})`, env); return t ? JSON.parse(t) : []; };
-const version = () => { try { return ps('(Get-Item -LiteralPath $env:GC_FILE).VersionInfo.ProductVersion', { GC_FILE: EXE }).split('.').slice(0, 3).join('.'); } catch { return null; } };
+const version = () => { if (!fs.existsSync(EXE)) return null; try { return ps('(Get-Item -LiteralPath $env:GC_FILE).VersionInfo.ProductVersion', { GC_FILE: EXE }).split('.').slice(0, 3).join('.'); } catch { return null; } };
 /** Processes of the installed app; main: not the ones Chromium starts itself. */
 const processes = () => list("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:GC_FILE } | Select-Object ProcessId, ParentProcessId, CommandLine", { GC_FILE: EXE })
   .map((p) => ({ pid: p.ProcessId, main: !/ --type=/.test(p.CommandLine || ''), line: p.CommandLine }));
 const mains = () => processes().filter((p) => p.main);
 const installers = () => list("Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*Setup*' -or $_.Name -like 'Un_*' -or $_.Name -like 'old-uninstaller*' } | Select-Object ProcessId, Name");
+
+/** The window of the installer: what its first button says (and, with press, pressing it as the person does). → text | null */
+function installerButton(press = false) {
+  return ps(`
+    Add-Type -Namespace Gc -Name Ui -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr w, int id); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr w, System.Text.StringBuilder t, int n); [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr w); [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);'
+    foreach ($p in Get-Process | Where-Object { $_.ProcessName -like '*Setup*' -and $_.MainWindowHandle -ne 0 }) {
+      $b = [Gc.Ui]::GetDlgItem($p.MainWindowHandle, 1)
+      if ($b -eq 0 -or -not [Gc.Ui]::IsWindowEnabled($b)) { continue }
+      $t = New-Object System.Text.StringBuilder 100
+      [void][Gc.Ui]::GetWindowTextW($b, $t, 100)
+      if ($env:GC_PRESS -eq '1') { [void][Gc.Ui]::PostMessageW($b, 0x00F5, 0, 0) }
+      $t.ToString(); break
+    }`, { GC_PRESS: press ? '1' : '' }) || null;
+}
 
 async function until(what, fn, ms) {
   const end = Date.now() + ms;
@@ -86,8 +100,11 @@ const settings = (page) => page.evaluate(() => window.gatecontrol.config.getAll(
 /** After an installer was started: the new version is there and runs, once. */
 async function arrived(want, before) {
   await until(`the files are those of ${want}`, () => version() === want, 180000);
-  await until('no installer is left', () => installers().length === 0, 120000);
-  say(`ok   the files are those of ${want}, the installer has ended`);
+  // its last page: „run“ is ticked, somebody has to press the button
+  const button = await until('the installer shows its last page', () => { const t = installerButton(); return t && /finish|fertig/i.test(t) && t; }, 120000);
+  must(mains().length === 0, `the files are those of ${want}; „${button}“ is waiting, nothing runs`);
+  installerButton(true);
+  await until('no installer is left', () => installers().length === 0, 60000);
   const running = await until('the app was started again by the installer', () => { const m = mains(); return m.length && m; }, 60000);
   must(running.every((p) => !before.includes(p.pid)), 'it is a new process');
   say(`     ${running.map((p) => p.line).join(' | ')}`);
