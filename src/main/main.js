@@ -35,6 +35,8 @@ const {
   reconnectDelay,
   shouldOpenPortal,
   recoverKillSwitch,
+  createConnectionFlow,
+  inOrder,
   createTrayIcon,
   formatBytesShort,
   loadUpdatePublicKey,
@@ -165,7 +167,6 @@ let tunnelState = {
 	uptime: 0,
 	connectedSince: null,
 };
-let isReconnecting = false;
 
 // ── Portal state ─────────────────────────────────────────────
 let portalUrl = null;
@@ -408,118 +409,129 @@ function showWindow() {
 }
 
 // ── WireGuard Tunnel ─────────────────────────────────────────
-async function connectTunnel() {
-	if (isReconnecting) {
-		log.debug('Reconnect läuft bereits, überspringe connectTunnel');
+/** Ein Ablauf für Verbinden, Neuverbinden und Trennen (Core connection-flow): Wer trennt, beendet, was gerade läuft. */
+const flow = createConnectionFlow({
+	log,
+	tunnel: {
+		connect: () => wgService.connect(WG_CONFIG_FILE, store.get('tunnel.splitTunnel') ? store.get('tunnel.splitRoutes', '') : null),
+		disconnect: () => wgService.disconnect(),
+	},
+	killSwitch: {
+		wanted: () => store.get('tunnel.killSwitch', false) === true,
+		enabled: () => killSwitch.enabled === true,
+		enable: () => killSwitch.enable(WG_CONFIG_FILE),
+	},
+	reconnectDelay,
+});
+
+const connecting = { prepare: prepareConnect, connected: tunnelConnected, failed: connectFailed };
+const connectTunnel = () => flow.connect(connecting);
+
+async function prepareConnect(run) {
+	log.info('Tunnel-Verbindung wird aufgebaut...');
+	connectionMonitor.stop();
+	updateTray('connecting');
+	broadcastState('connecting');
+
+	const serverUrl = store.get('server.url');
+	const apiKey = store.get('server.apiKey');
+
+	if (serverUrl && apiKey) {
+		let fetchedConfig = null;
+		try {
+			fetchedConfig = await run.step(() => apiClient.fetchConfig());
+		} catch (err) {
+			run.check(); // getrennt: kein Fehler des Abrufs
+			log.warn('Config-Abruf fehlgeschlagen, nutze lokale Config:', err.message);
+		}
+		if (fetchedConfig) {
+			// Fail-closed: validate before overwriting the existing config.
+			// A bad fetch must NOT clobber a good local config; abort the connect.
+			const validation = validateWgConfig(fetchedConfig);
+			if (!validation.ok) {
+				throw new Error('Invalid WireGuard config: ' + validation.errors.join(', '));
+			}
+			if (validation.warnings && validation.warnings.length > 0) {
+				log.warn('Config-Warnungen: ' + validation.warnings.join(', '));
+			}
+			await run.step(() => wgService.writeConfig(WG_CONFIG_FILE, fetchedConfig));
+			rememberInternalDns();
+			log.info('Konfiguration vom Server aktualisiert');
+		}
+	}
+}
+
+async function tunnelConnected(run) {
+	tunnelState.connected = true;
+	tunnelState.connectedSince = new Date();
+
+	updateTray('connected');
+	broadcastState('connected');
+	// DNS-Schutz: with the tunnel up the server may be reachable (again) — ask now, not at the next interval
+	dnsProtect?.refresh().catch(() => {});
+
+	// ── Portal auto-open (Task 7) ────────────────────────────
+	async function refreshPortalUrl() {
+		await run.step(() => apiClient.getPermissions());
+		portalUrl = apiClient.portalUrl;
+		autoOpenPortal = apiClient.autoOpenPortal;
+		// ponytail: getPermissions() never throws (catches internally); on failure
+		// apiClient.portalUrl retains its previous value (preserve-last-known).
+		if (!portalUrl) log.warn('portal url fetch returned empty');
+	}
+	await refreshPortalUrl();
+	if (!portalUrl) { await run.pause(1500); await refreshPortalUrl(); }
+	updateTray('connected'); // refresh so portal item appears
+	if (mainWindow) mainWindow.webContents.send('portal-url', portalUrl);
+	const since = tunnelState.connectedSince ? tunnelState.connectedSince.getTime() : Date.now();
+	if (shouldOpenPortal({ portalUrl, autoOpenPortal, connectedSince: since, lastOpenedSince: portalOpenedSince })) { portalOpenedSince = since; openPortalSafe(); }
+
+	connectionMonitor.start();
+
+	showNotification(t('notify.connected'), t('notify.connected'), { collapseKey: 'tunnel' });
+	log.info('Tunnel erfolgreich verbunden');
+
+	// Report OS hostname for internal DNS (best-effort, once per session).
+	// The server rate-limits to 3/min/token; calling once on connect is
+	// well within the budget and lets the admin see DESKTOP-xxx show up
+	// automatically in the peer list.
+	try {
+		const os = require('os');
+		const raw = os.hostname();
+		const sanitized = ApiClient.sanitizeHostnameForDns(raw);
+		if (sanitized && apiClient) {
+			apiClient.reportHostname(sanitized).catch(() => { /* best-effort */ });
+		}
+	} catch (err) {
+		log.debug('Hostname report skipped:', err.message);
+	}
+
+	// Install the NRPT rules for *.<zone> (peer hostnames, one rule per zone
+	// the server answers) so Windows routes those queries to the VPN-internal
+	// dnsmasq instead of the default resolver fan-out (which caches a
+	// public-side NXDOMAIN first). force: also replaces rules a killed
+	// process left behind.
+	dnsRulesUsed = true;
+	syncPeerDnsRules({ force: true }).catch((e) =>
+		log.debug('NRPT install failed:', e && e.message));
+
+	checkPeerExpiry();
+}
+
+function connectFailed(err, { aborted }) {
+	// Scheitert es, bevor der Tunnel angefasst wurde, steht der bisherige noch und wird weiter überwacht
+	tunnelState.connected = flow.up;
+	if (flow.up) connectionMonitor.start();
+	updateTray(flow.up ? 'connected' : 'disconnected');
+	if (aborted) {
+		// Jemand hat den Tunnel weggenommen: kein Fehler, keine Meldung
+		broadcastState('disconnected');
 		return;
 	}
-	try {
-		log.info('Tunnel-Verbindung wird aufgebaut...');
-		connectionMonitor.stop();
-		updateTray('connecting');
-		broadcastState('connecting');
-
-		const serverUrl = store.get('server.url');
-		const apiKey = store.get('server.apiKey');
-
-		if (serverUrl && apiKey) {
-			let fetchedConfig = null;
-			try {
-				fetchedConfig = await apiClient.fetchConfig();
-			} catch (err) {
-				log.warn('Config-Abruf fehlgeschlagen, nutze lokale Config:', err.message);
-			}
-			if (fetchedConfig) {
-				// Fail-closed: validate before overwriting the existing config.
-				// A bad fetch must NOT clobber a good local config; abort the connect.
-				const validation = validateWgConfig(fetchedConfig);
-				if (!validation.ok) {
-					const msg = 'Invalid WireGuard config: ' + validation.errors.join(', ');
-					log.error('Config-Update abgelehnt, behalte lokale Config: ' + msg);
-					updateTray('disconnected');
-					broadcastState('error', msg);
-					showNotification(t('notify.connectionError'), msg, { collapseKey: 'tunnel' });
-					return;
-				}
-				if (validation.warnings && validation.warnings.length > 0) {
-					log.warn('Config-Warnungen: ' + validation.warnings.join(', '));
-				}
-				await wgService.writeConfig(WG_CONFIG_FILE, fetchedConfig);
-				rememberInternalDns();
-				log.info('Konfiguration vom Server aktualisiert');
-			}
-		}
-
-		if (store.get('tunnel.killSwitch', false)) {
-			await killSwitch.enable(WG_CONFIG_FILE);
-			log.info('Kill-Switch aktiviert');
-		}
-
-		await wgService.connect(WG_CONFIG_FILE, store.get('tunnel.splitTunnel') ? store.get('tunnel.splitRoutes', '') : null);
-
-		tunnelState.connected = true;
-		tunnelState.connectedSince = new Date();
-
-		updateTray('connected');
-		broadcastState('connected');
-		// DNS-Schutz: with the tunnel up the server may be reachable (again) — ask now, not at the next interval
-		dnsProtect?.refresh().catch(() => {});
-
-		// ── Portal auto-open (Task 7) ────────────────────────────
-		async function refreshPortalUrl() {
-			await apiClient.getPermissions();
-			portalUrl = apiClient.portalUrl;
-			autoOpenPortal = apiClient.autoOpenPortal;
-			// ponytail: getPermissions() never throws (catches internally); on failure
-			// apiClient.portalUrl retains its previous value (preserve-last-known).
-			if (!portalUrl) log.warn('portal url fetch returned empty');
-		}
-		await refreshPortalUrl();
-		if (!portalUrl) { await new Promise(r => setTimeout(r, 1500)); await refreshPortalUrl(); }
-		updateTray('connected'); // refresh so portal item appears
-		if (mainWindow) mainWindow.webContents.send('portal-url', portalUrl);
-		const since = tunnelState.connectedSince ? tunnelState.connectedSince.getTime() : Date.now();
-		if (shouldOpenPortal({ portalUrl, autoOpenPortal, connectedSince: since, lastOpenedSince: portalOpenedSince })) { portalOpenedSince = since; openPortalSafe(); }
-
-		connectionMonitor.start();
-
-		showNotification(t('notify.connected'), t('notify.connected'), { collapseKey: 'tunnel' });
-		log.info('Tunnel erfolgreich verbunden');
-
-		// Report OS hostname for internal DNS (best-effort, once per session).
-		// The server rate-limits to 3/min/token; calling once on connect is
-		// well within the budget and lets the admin see DESKTOP-xxx show up
-		// automatically in the peer list.
-		try {
-			const os = require('os');
-			const raw = os.hostname();
-			const sanitized = ApiClient.sanitizeHostnameForDns(raw);
-			if (sanitized && apiClient) {
-				apiClient.reportHostname(sanitized).catch(() => { /* best-effort */ });
-			}
-		} catch (err) {
-			log.debug('Hostname report skipped:', err.message);
-		}
-
-		// Install the NRPT rules for *.<zone> (peer hostnames, one rule per zone
-		// the server answers) so Windows routes those queries to the VPN-internal
-		// dnsmasq instead of the default resolver fan-out (which caches a
-		// public-side NXDOMAIN first). force: also replaces rules a killed
-		// process left behind.
-		dnsRulesUsed = true;
-		syncPeerDnsRules({ force: true }).catch((e) =>
-			log.debug('NRPT install failed:', e && e.message));
-
-		checkPeerExpiry();
-
-	} catch (err) {
-		// Disconnected meanwhile: not an error; the disconnect says what the state is.
-		if ((err.code || err.reason) === 'aborted') { log.info('Verbinden beendet: inzwischen getrennt'); return; }
-		log.error('Tunnel-Verbindung fehlgeschlagen:', err);
-		updateTray('disconnected');
-		broadcastState('error', err.message);
-		showNotification(t('notify.connectionError'), err.message, { collapseKey: 'tunnel' });
-	}
+	log.error('Tunnel-Verbindung fehlgeschlagen:', err);
+	const message = err.code === 'kill_switch' ? t('ui.killswitch.onFailedOpen') : err.message;
+	broadcastState('error', message);
+	showNotification(t('notify.connectionError'), message, { collapseKey: 'tunnel' });
 }
 
 // Internal DNS as the server reported it with the config or the config check:
@@ -537,39 +549,43 @@ async function syncPeerDnsRules({ force = false } = {}) {
 	await system.names.update({ force });
 }
 
-async function disconnectTunnel() {
-	try {
-		log.info('Tunnel wird getrennt...');
+const disconnectTunnel = () => flow.disconnect(takeTunnelDown).catch((err) => { connectFailed(err, { aborted: false }); });
+/** Trennen und neu verbinden; trennt inzwischen jemand, bleibt es dabei. */
+const restartTunnel = () => flow.restart(takeTunnelDown, connecting).catch((err) => { connectFailed(err, { aborted: false }); return false; });
 
-		connectionMonitor.stop();
+async function takeTunnelDown() {
+	log.info('Tunnel wird getrennt...');
+	const used = killSwitch.enabled || store.get('tunnel.killSwitch', false);
+	let ks = null;
+	// Kein Schritt hält den nächsten auf. Der Kill-Switch wird immer aufgehoben, auch wenn er gerade nicht als an gilt: Ein
+	// beendetes Verbinden kann ihn noch eingeschaltet haben.
+	const failed = await inOrder([
+		['monitor', () => connectionMonitor.stop()],
+		['names', () => (dnsRulesUsed ? system.names.clear() : undefined)],
+		['tunnel', () => wgService.disconnect()],
+		['kill switch', async () => { ks = await liftKillSwitch({ killSwitch, log }); }, 90000],
+	], { log });
 
-		if (dnsRulesUsed) await system.names.clear();
+	const stillUp = failed.includes('tunnel') && await wgService.isConnected().catch(() => false);
+	tunnelState.connected = stillUp;
+	if (!stillUp) tunnelState.connectedSince = null;
+	tunnelState.rxBytes = 0;
+	tunnelState.txBytes = 0;
 
-		await wgService.disconnect();
+	portalOpenedSince = null;
+	portalUrl = null;
+	if (mainWindow) mainWindow.webContents.send('portal-url', null);
 
-		if (killSwitch.enabled || store.get('tunnel.killSwitch', false)) {
-			const ks = await liftKillSwitch({ killSwitch, log });
-			if (ks.notice) notifyKillSwitch(ks.notice);
-		}
-
-		tunnelState.connected = false;
-		tunnelState.connectedSince = null;
-		tunnelState.rxBytes = 0;
-		tunnelState.txBytes = 0;
-
-		portalOpenedSince = null;
-		portalUrl = null;
-		if (mainWindow) mainWindow.webContents.send('portal-url', null);
-
-		updateTray('disconnected');
-		broadcastState('disconnected');
-
-		showNotification(t('notify.disconnected'), t('notify.disconnected'), { collapseKey: 'tunnel' });
-		log.info('Tunnel getrennt');
-
-	} catch (err) {
-		log.error('Fehler beim Trennen:', err);
+	if (ks?.notice && (used || ks.blocking)) notifyKillSwitch(ks.notice);
+	updateTray(stillUp ? 'connected' : 'disconnected');
+	if (stillUp) {
+		broadcastState('error', t('ui.tunnel.offFailed'));
+		showNotification(t('notify.connectionError'), t('ui.tunnel.offFailed'), { collapseKey: 'tunnel', force: true });
+		return;
 	}
+	broadcastState('disconnected');
+	showNotification(t('notify.disconnected'), t('notify.disconnected'), { collapseKey: 'tunnel' });
+	log.info('Tunnel getrennt');
 }
 
 // ── Client-Richtlinie ────────────────────────────────────────
@@ -611,7 +627,7 @@ async function applyClientPolicy({ startup = false } = {}) {
 	const changed = applyPolicyToStore(store, policy, log);
 	if (Object.keys(changed).length) log.info(`Client policy applied: ${JSON.stringify(changed)}`);
 
-	if (changed['tunnel.killSwitch'] === true && tunnelState.connected && !killSwitch.enabled) {
+	if (changed['tunnel.killSwitch'] === true && flow.up && !killSwitch.enabled) {
 		try { await killSwitch.enable(WG_CONFIG_FILE); } catch (err) { log.error('Kill-switch (policy) failed:', err.message); }
 	}
 	if (Object.prototype.hasOwnProperty.call(changed, 'app.startWithWindows')) {
@@ -619,10 +635,9 @@ async function applyClientPolicy({ startup = false } = {}) {
 	}
 	if (!startup) {
 		const hasServer = store.get('server.url', '') !== '';
-		if (Object.prototype.hasOwnProperty.call(changed, 'tunnel.splitTunnel') && tunnelState.connected && !isReconnecting) {
-			await disconnectTunnel();
-			await connectTunnel();
-		} else if (policy.autoConnect !== 'user' && hasServer && !tunnelState.connected && !isReconnecting) {
+		if (Object.prototype.hasOwnProperty.call(changed, 'tunnel.splitTunnel') && flow.up) { // nicht, während jemand trennt
+			await restartTunnel();
+		} else if (policy.autoConnect !== 'user' && hasServer && !tunnelState.connected && !flow.reconnecting) {
 			connectTunnel().catch(() => {});
 		}
 	}
@@ -639,7 +654,7 @@ function notifyKillSwitch(key) {
 async function toggleKillSwitch(enabled) {
 	const ks = await switchKillSwitch({
 		enabled: enabled === true, killSwitch, store, log, keepWish: true,
-		enable: tunnelState.connected ? () => killSwitch.enable(WG_CONFIG_FILE) : null,
+		enable: flow.up ? () => killSwitch.enable(WG_CONFIG_FILE) : null,
 	});
 	if (ks.notice) notifyKillSwitch(ks.notice);
 	broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
@@ -660,47 +675,31 @@ async function toggleRdpAllow(enabled) {
 
 // ── Reconnect Logic ──────────────────────────────────────────
 async function handleDisconnect() {
-	if (isReconnecting) return;
-	isReconnecting = true;
-
-	log.warn('Verbindungsabbruch erkannt, versuche Reconnect...');
-
-	tunnelState.connected = false;
-	updateTray('connecting');
-	broadcastState('reconnecting');
-
-	const maxRetries = 10;
-
-	for (let i = 0; i < maxRetries; i++) {
-		const delay = reconnectDelay(i);
-		log.info(`Reconnect-Versuch ${i + 1}/${maxRetries} in ${delay}ms...`);
-
-		await new Promise(r => setTimeout(r, delay));
-
-		try {
-			await wgService.disconnect().catch(() => {});
-			await wgService.connect(WG_CONFIG_FILE, store.get('tunnel.splitTunnel') ? store.get('tunnel.splitRoutes', '') : null);
-
+	await flow.reconnect({
+		started: () => {
+			log.warn('Verbindungsabbruch erkannt, versuche Reconnect...');
+			tunnelState.connected = false;
+			updateTray('connecting');
+			broadcastState('reconnecting');
+		},
+		connected: () => {
 			tunnelState.connected = true;
 			tunnelState.connectedSince = new Date();
-			isReconnecting = false;
 			updateTray('connected');
 			broadcastState('connected');
 			connectionMonitor.start();
 
 			showNotification(t('notify.reconnected'), t('notify.reconnected'), { collapseKey: 'tunnel' });
 			log.info('Reconnect erfolgreich');
-			return;
-		} catch (err) {
-			log.warn(`Reconnect-Versuch ${i + 1} fehlgeschlagen:`, err.message);
-		}
-	}
-
-	log.error('Alle Reconnect-Versuche fehlgeschlagen');
-	isReconnecting = false;
-	updateTray('disconnected');
-	broadcastState('error', t('notify.reconnectFailed'));
-	showNotification(t('notify.connectionError'), t('notify.reconnectFailed'), { collapseKey: 'tunnel', force: true });
+		},
+		failed: (err, { aborted }) => {
+			updateTray('disconnected');
+			if (aborted) { broadcastState('disconnected'); return; }
+			log.error('Alle Reconnect-Versuche fehlgeschlagen');
+			broadcastState('error', t('notify.reconnectFailed'));
+			showNotification(t('notify.connectionError'), t('notify.reconnectFailed'), { collapseKey: 'tunnel', force: true });
+		},
+	});
 }
 
 // ── Notifications ────────────────────────────────────────────
@@ -807,7 +806,8 @@ async function installUpdate() {
 		runUpdateInstall = createUpdateInstaller({
 			getUpdater: () => updater,
 			log,
-			isConnected: () => tunnelState.connected,
+			// auch ein Verbinden, das gerade läuft, endet vor dem Installer
+			isConnected: () => tunnelState.connected || flow.busy,
 			disconnect: () => disconnectTunnel(),
 			reconnect: async () => {
 				await connectTunnel();
@@ -882,7 +882,7 @@ function checkConfigNow() {
 			// config (the admin can change them, the config hash stays the same).
 			if (apiClient.internalDns !== undefined) rememberInternalDns();
 			if (!newConfig) {
-				if (dnsRulesUsed && tunnelState.connected) await syncPeerDnsRules();
+				if (dnsRulesUsed && flow.up) await syncPeerDnsRules();
 				return;
 			}
 			// Validate before applying — fail-closed via shared validator.
@@ -896,10 +896,7 @@ function checkConfigNow() {
 			}
 			log.info('Neue Konfiguration vom Server erhalten');
 			await wgService.writeConfig(WG_CONFIG_FILE, newConfig);
-			if (tunnelState.connected) {
-				await disconnectTunnel();
-				await connectTunnel();
-			}
+			if (flow.up) await restartTunnel(); // nicht, während jemand trennt
 		} catch (err) {
 			log.debug('Config-Poll fehlgeschlagen:', err.message);
 		}
@@ -929,7 +926,7 @@ async function initServices() {
 			names: async () => {
 				const wgConfig = await wgService.readConfig(WG_CONFIG_FILE);
 				// The tunnel may have gone down while the config was read.
-				return tunnelState.connected ? { internalDns: store.get('tunnel.internalDns'), wgConfig } : null;
+				return flow.up ? { internalDns: store.get('tunnel.internalDns'), wgConfig } : null;
 			},
 		},
 	});
@@ -1074,6 +1071,7 @@ async function initServices() {
 		interval: store.get('app.checkInterval', 30) * 1000,
 		apiClient,
 		onDisconnect: handleDisconnect,
+		isConnecting: () => flow.busy, // „Gerät gesperrt“ beendet auch ein laufendes Verbinden
 		onPeerDisabled: async (peerInfo) => {
 			log.warn(`Peer disabled on server (id: ${peerInfo?.id}, name: ${peerInfo?.name}) — disconnecting`);
 			await disconnectTunnel();
@@ -1178,8 +1176,11 @@ app.whenReady().then(async () => {
 		getTunnelState: () => tunnelState,
 		wgConfigFile: WG_CONFIG_FILE,
 		edition: 'community',
+		// an einem anderen Server eingerichtet: Ein Tunnel, der steht oder entsteht, gehört zum alten
+		onServerChanged: () => (flow.busy || flow.up ? restartTunnel() : undefined),
 		// requireAdministrator: the Run key does not start elevated apps → Task Scheduler.
 		overrides: {
+			'tunnel:reconnect': () => restartTunnel(),
 			'autostart:state': () => ({ available: autostartAvailable() }),
 			'autostart:set': async (_, enabled) => {
 				enabled = enabled === true;
@@ -1279,7 +1280,7 @@ app.whenReady().then(async () => {
 	let alwaysOnAttempt = null;
 	setInterval(() => {
 		if (clientPolicy.getPolicy().autoConnect !== 'always_on') return;
-		if (tunnelState.connected || isReconnecting || alwaysOnAttempt) return;
+		if (tunnelState.connected || flow.reconnecting || alwaysOnAttempt) return;
 		if (!store.get('server.url', '')) return;
 		log.info('Always-on policy: tunnel is down, reconnecting');
 		alwaysOnAttempt = connectTunnel().catch(() => {}).finally(() => { alwaysOnAttempt = null; });
@@ -1345,6 +1346,37 @@ app.on('window-all-closed', (e) => {
 	e.preventDefault();
 });
 
+/** Warten, aber nicht länger als ms. */
+async function withTimeout(promise, ms) {
+	let timer;
+	await Promise.race([promise, new Promise((r) => { timer = setTimeout(r, ms); })]);
+	clearTimeout(timer);
+}
+
+async function releaseTunnel() {
+	// Hängt ein Schritt davor, bleibt dem Kill-Switch noch Zeit: Sonst wäre der PC bis zum nächsten Start gesperrt.
+	const busy = tunnelState.connected || flow.busy;
+	if (busy) await withTimeout(disconnectTunnel(), 8000);
+	// Remove the firewall rules for this session only; the kill-switch
+	// preference stays on and is applied again on the next connect.
+	if (killSwitch && (killSwitch.enabled || busy)) {
+		try {
+			await killSwitch.disable();
+		} catch (err) {
+			// Zustand bleibt gespeichert — der nächste Start räumt auf
+			log.error('Kill-Switch konnte beim Beenden nicht deaktiviert werden:', err.message);
+		}
+	}
+}
+
+async function releaseRdp() {
+	if (!rdpAllow?.enabled) return;
+	try {
+		await rdpAllow.disable();
+		store.set('tunnel.rdpAllow', false);
+	} catch { /* der nächste Start räumt auf */ }
+}
+
 async function quitApp() {
 	app.isQuitting = true;
 
@@ -1363,27 +1395,8 @@ async function quitApp() {
 	gatedrop?.stop();
 	dnsProtect?.stop();
 
-	if (tunnelState.connected) {
-		await disconnectTunnel();
-	}
-
-	// Remove the firewall rules for this session only; the kill-switch
-	// preference stays on and is applied again on the next connect.
-	if (killSwitch?.enabled) {
-		try {
-			await killSwitch.disable();
-		} catch (err) {
-			// Zustand bleibt gespeichert — der nächste Start räumt auf
-			log.error('Kill-Switch konnte beim Beenden nicht deaktiviert werden:', err.message);
-		}
-	}
-
-	if (rdpAllow?.enabled) {
-		try {
-			await rdpAllow.disable();
-			store.set('tunnel.rdpAllow', false);
-		} catch {}
-	}
+	// Höchstens 15 s für alles zusammen: Beenden geht immer, der nächste Start räumt auf
+	await withTimeout(Promise.all([releaseTunnel(), releaseRdp()]), 15000);
 
 	tray?.destroy();
 	app.quit();

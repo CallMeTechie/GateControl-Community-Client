@@ -98,23 +98,43 @@ function install({ app, env }) {
       record('wg.connect');
       // state.wgWaits: connecting takes until somebody disconnects, and ends as in the core then
       if (state.wgWaits) await new Promise((_resolve, reject) => { this.stop = () => reject(Object.assign(new Error('E2E: aborted'), { reason: 'aborted' })); });
-      throw new Error('E2E: WireGuard tunnel is stubbed');
+      // state.tunnel = 'works': connecting succeeds (nothing is carried)
+      if (state.tunnel !== 'works') throw new Error('E2E: WireGuard tunnel is stubbed');
+      this.connected = true;
     }
-    async disconnect() { record('wg.disconnect'); this.connected = false; if (this.stop) this.stop(); }
-    async isConnected() { return false; }
+    async disconnect() {
+      record('wg.disconnect');
+      if (this.stop) this.stop();
+      // state.wgSlowOff: ms it takes
+      if (state.wgSlowOff) await new Promise((r) => setTimeout(r, state.wgSlowOff));
+      this.connected = false;
+    }
+    async isConnected() { return this.connected; }
     async isInstalled() { return true; }
     async getVersion() { return 'e2e-stub'; }
-    async getStats() { return null; }
+    async getStats() { return this.connected ? { connected: true, handshake: Date.now(), handshakeTimestamp: Math.floor(Date.now() / 1000), rxBytes: 0, txBytes: 0 } : null; }
   }
 
   class FakeKillSwitch {
-    constructor() { this.enabled = false; }
-    async enable() { record('killswitch.enable'); this.enabled = true; }
-    async disable() {
-      record('killswitch.disable');
-      // state.killSwitchStuck = 'blocking' | 'open': it cannot be turned off completely, and what is so then
-      if (state.killSwitchStuck) { this.enabled = state.killSwitchStuck === 'blocking'; throw new Error('E2E: stuck'); }
-      this.enabled = false;
+    constructor() { this.enabled = false; this.queue = Promise.resolve(); }
+    // one order after the other, as the real one
+    serial(fn) { const run = this.queue.then(fn); this.queue = run.catch(() => {}); return run; }
+    enable() {
+      return this.serial(async () => {
+        record('killswitch.enable');
+        // state.killSwitchSlow: ms it takes; state.killSwitchOpen: it is on and blocks nothing
+        if (state.killSwitchSlow) await new Promise((r) => setTimeout(r, state.killSwitchSlow));
+        this.enabled = !state.killSwitchOpen;
+      });
+    }
+    disable() {
+      return this.serial(async () => {
+        record('killswitch.disable');
+        if (state.killSwitchHangs) await new Promise(() => {}); // the firewall does not answer
+        // state.killSwitchStuck = 'blocking' | 'open': it cannot be turned off completely, and what is so then
+        if (state.killSwitchStuck) { this.enabled = state.killSwitchStuck === 'blocking'; throw new Error('E2E: stuck'); }
+        this.enabled = false;
+      });
     }
     async recoverStaleState() { record('killswitch.recover'); return 'none'; }
     async isActive() { return this.enabled; }
@@ -142,6 +162,11 @@ function install({ app, env }) {
   stubModule(coreFile('src/services/killswitch'), FakeKillSwitch);
   stubModule(coreFile('src/services/rdp-allow'), FakeRdpAllow);
   stubModule(coreFile('src/system/dns-policy'), FakeDnsPolicy);
+
+  // ── The real monitor, its instance exposed: a test says that the connection was lost or the device disabled ──
+  const monitorFile = coreFile('src/services/connection-monitor');
+  const RealMonitor = require(monitorFile);
+  stubModule(monitorFile, class E2EMonitor extends RealMonitor { constructor(opts) { super(opts); state.monitor = this; } });
 
   // ── Map tiles / addresses from the mock server, not OpenStreetMap ──
   const mapFile = coreFile('src/services/map-service');

@@ -1,5 +1,8 @@
 {
   "ui": {
+    "tunnel": {
+      "offFailed": "Das VPN ließ sich nicht trennen. Versuch es noch einmal."
+    },
     "killswitch": {
       "idle": "Kill-Switch an, sperrt gerade nicht",
       "still": "Kill-Switch sperrt noch",

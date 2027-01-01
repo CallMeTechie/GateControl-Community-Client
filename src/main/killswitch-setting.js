@@ -6,6 +6,7 @@
  * and never change the setting.
  *
  *   switchKillSwitch({ enabled, … })   the person turns it on or off → { failed, wanted, blocking, notice }
+ *     The setting changes first: a connect under way asks for it and must not turn the kill switch on again behind this.
  *     off did not work completely: the setting follows what is so — still blocking: on, open: off
  *     on did not work: still „on“ when it blocks all the same; else as `keepWish` says
  *   liftKillSwitch({ … })              the app lifts the block for a while → { failed, blocking, notice }; the setting stays
@@ -29,6 +30,8 @@ const notice = (wantedOn, blocking) => `ui.killswitch.${wantedOn ? 'onFailed' : 
  */
 async function switchKillSwitch({ enabled, killSwitch, store, log, enable = () => killSwitch.enable(), keepWish = false }) {
   let failed = false;
+  const before = store.get(KEY, false) === true;
+  store.set(KEY, enabled);
   try {
     if (!enabled) await killSwitch.disable();
     else if (enable) await enable();
@@ -37,7 +40,8 @@ async function switchKillSwitch({ enabled, killSwitch, store, log, enable = () =
     log.error(`Kill-switch could not be turned ${enabled ? 'on' : 'off'}:`, err.message);
   }
   const blocking = killSwitch.enabled === true;
-  store.set(KEY, failed ? blocking || (enabled && (keepWish || store.get(KEY, false) === true)) : enabled);
+  // somebody switched again meanwhile: that wish counts
+  if (failed && (store.get(KEY, false) === true) === enabled) store.set(KEY, blocking || (enabled && (keepWish || before)));
   return { failed, wanted: store.get(KEY, false) === true, blocking, notice: failed ? notice(enabled, blocking) : null };
 }
 
