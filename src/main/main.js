@@ -46,6 +46,7 @@ const {
   updateToast,
   createUpdateInstaller,
   installErrorText,
+  afterUpdate,
   createSupportBundleSender,
   collectSupportBundle,
   getMachineFingerprint,
@@ -134,6 +135,7 @@ let mainWindow = null;
 let tray = null;
 let wgService = null;
 let killSwitch = null;
+let beforeUpdate = null; // der Installer hat die App nach einem Update gestartet: was davor war (Core after-update)
 let rdpAllow = null;
 let apiClient = null;
 let system = null; // what needs administrator rights (core src/system)
@@ -369,7 +371,7 @@ function createWindow() {
 	mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
 	mainWindow.once('ready-to-show', () => {
-		if (!store.get('app.startMinimized', true)) {
+		if (beforeUpdate ? !beforeUpdate.hidden : !store.get('app.startMinimized', true)) {
 			mainWindow.show();
 		}
 	});
@@ -874,6 +876,12 @@ async function installUpdate() {
 			liftFirewall: async () => {
 				if (killSwitch?.enabled) await killSwitch.disable();
 			},
+			isBlocking: () => killSwitch?.enabled === true,
+			isOffByPerson: () => flow.offByPerson,
+			onStarted: (was) => afterUpdate.remember(store, {
+				...was,
+				hidden: !mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized(),
+			}),
 			quit: () => quitApp(),
 			// Not downloaded / verified yet: it is fetched first — say so.
 			onStatus: (state, info) => {
@@ -1195,15 +1203,21 @@ async function initServices() {
 	}
 }
 
+/** Verbindet die App nach dem Start von selbst? Nach einem Update wie davor, sonst wie eingestellt; die Richtlinie geht vor. */
+const connectsAtStart = () => afterUpdate.connectsAtStart(beforeUpdate, {
+	autoConnect: store.get('tunnel.autoConnect', true),
+	forced: clientPolicy.getPolicy().autoConnect !== 'user',
+});
+
 // ── Start ────────────────────────────────────────────────────
 const startGuard = createStartGuard({
 	store,
 	log,
 	free: async () => {
 		const policy = clientPolicy ? clientPolicy.getPolicy() : clientPolicyUtil.normalizePolicy(store.get('policy')?.policy);
-		if (policy.killSwitch === 'required') return 'required';
 		// Scheitern schon die Dienste, kann noch die Sperre eines Absturzes stehen
 		const ks = killSwitch || new KillSwitchControl(createSystem({ log, edition: 'community' }).killSwitch);
+		if (policy.killSwitch === 'required') return ks.enabled || await ks.isActive() ? 'required' : 'free';
 		await ks.recoverStaleState({ keepActive: false });
 		await ks.disable();
 		return 'free';
@@ -1222,6 +1236,7 @@ function startIsOver() {
 app.whenReady().then(async () => {
 	app.setAppUserModelId('GateControl Client');
 	log.info('GateControl Client wird gestartet...');
+	beforeUpdate = afterUpdate.take(store, process.argv);
 
 	await startGuard.must('Dienste', initServices);
 
@@ -1231,7 +1246,7 @@ app.whenReady().then(async () => {
 	// Kam der letzte Start danach nicht bis zum Fenster, kommt diesmal erst das Fenster.
 	let blocked = false;
 	let windowFirst = false;
-	if (store.get('tunnel.killSwitch', false) && store.get('tunnel.autoConnect', true) && require('fs').existsSync(WG_CONFIG_FILE)) {
+	if (store.get('tunnel.killSwitch', false) && connectsAtStart() && require('fs').existsSync(WG_CONFIG_FILE)) {
 		windowFirst = !killSwitchRequired() && !startGuard.blocksNow(); // eine vorgeschriebene Sperre geht dafür nicht auf
 		// Gescheitert: beim Verbinden noch einmal, dann wird es gesagt
 		if (!windowFirst) blocked = await startGuard.step('Kill-Switch', () => killSwitch.enable()) !== 'failed';
@@ -1387,8 +1402,8 @@ app.whenReady().then(async () => {
 		autoConnect.run().catch(() => {});
 	}, 60 * 1000).unref?.();
 
-	// Auto-Connect
-	if (store.get('tunnel.autoConnect', true)) {
+	// Auto-Connect; nach einem Update wie davor
+	if (connectsAtStart()) {
 		const configExists = require('fs').existsSync(WG_CONFIG_FILE);
 		const hasServer = store.get('server.url', '') !== '';
 
@@ -1399,7 +1414,7 @@ app.whenReady().then(async () => {
 				await startGuard.step('Fenster', () => windowLoaded);
 				showNotification(t('killswitch.label'), t('ui.start.blockedLater'), { force: true });
 			}
-			autoConnect.run().catch(() => {});
+			autoConnect.run({ keep: !!beforeUpdate }).catch(() => {});
 		} else {
 			log.info('Keine Konfiguration vorhanden, überspringe Auto-Connect');
 			showWindow();

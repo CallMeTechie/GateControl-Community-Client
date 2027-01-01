@@ -77,6 +77,14 @@ function instdirExeRefs() {
 }
 
 describe('NSIS installer script (scripts/installer.nsh)', () => {
+  it('leaves out the last page only after an update, and only when the app was started', () => {
+    const pre = code.slice(code.indexOf('Function GcFinishPre'));
+    const body = pre.slice(0, pre.indexOf('FunctionEnd')).replace(/\s+/g, ' ');
+    assert.match(body, /\$\{If\} \$\{isUpdated\} Call StartApp \$\{If\} \$0 == "ok" \$\{OrIf\} \$0 == "fallback" Abort \$\{EndIf\} \$\{EndIf\}/);
+    assert.equal(code.match(/\bAbort\b/g).length, 1);
+    assert.match(code, /\$\{StdUtils\.ExecShellAsUser\} \$0 "\$launchLink" "open" "\$1"/);
+  });
+
   it('is wired into electron-builder via nsis.include', () => {
     assert.equal(pkg.build.nsis.include, 'scripts/installer.nsh');
   });

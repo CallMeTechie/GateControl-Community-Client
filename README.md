@@ -287,6 +287,7 @@ Welche Builds ein Client angeboten bekommt, legt der GateControl-Server fest (Ei
 - **Mindestversion** pro Produkt. Liegt die installierte Version darunter und ist ein geprüftes, neueres Update heruntergeladen, erscheint „Update erforderlich“: ein Hinweis ohne Schließen-Knopf auf der Übersicht, die Update-Karte in der Seitenleiste ohne „Später“, ein Eintrag ganz oben im Tray-Menü und eine Benachrichtigung (bei jedem App-Start erneut).
 - Kanal, Mindestversion und `mandatory` sind **nicht** signiert und dienen nur der Anzeige. Signatur, Produkt, Version (strikt neuer – kein Downgrade), Größe und SHA-256 werden immer geprüft; der Server kann so weder unsignierte Builds noch ältere Versionen ausrollen.
 - Ein Pflicht-Update wird **nicht automatisch** installiert: Der Installer beendet die App und trennt den VPN-Tunnel (Kill-Switch wird vorher gelöst). Das soll nicht ohne Zutun mitten in einer Sitzung passieren – der Nutzer startet die Installation über Hinweis, Karte oder Tray.
+- Nach einem Update aus der App beendet sich der Installer selbst, und GateControl startet wieder wie davor: im Hintergrund oder mit Fenster, mit oder ohne VPN. Zwischen dem Trennen und dem neuen Verbinden ist der PC ohne VPN, und der Kill-Switch sperrt nicht. Bei einer Installation von Hand bleibt die letzte Seite des Installers stehen.
 
 ## Lizenz
 

@@ -395,12 +395,42 @@
   !insertmacro GC_GATEDROP_FIREWALL_ADD
 !macroend
 
+; Die letzte Seite. Nach einem Update aus der App (--updated) entfaellt sie: Der
+; Installer startet die App und beendet sich. Laesst sie sich nicht starten,
+; und bei einer Installation von Hand, bleibt die Seite mit "Ausfuehren".
+; StartApp wie in electron-builder (templates/nsis/assistedInstaller.nsh):
+; mit den Rechten der angemeldeten Person, nicht mit denen des Installers.
+!macro customFinishPage
+  Function StartApp
+    ${If} ${isUpdated}
+      StrCpy $1 "--updated"
+    ${Else}
+      StrCpy $1 ""
+    ${EndIf}
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+  FunctionEnd
+
+  Function GcFinishPre
+    ${If} ${isUpdated}
+      Call StartApp
+      ${If} $0 == "ok"
+      ${OrIf} $0 == "fallback"
+        Abort
+      ${EndIf}
+    ${EndIf}
+  FunctionEnd
+
+  !define MUI_FINISHPAGE_RUN
+  !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE GcFinishPre
+  !insertmacro MUI_PAGE_FINISH
+!macroend
+
 !macro customUnInstall
   ; Bei einem Update (--updated) laeuft der alte Deinstaller vor der neuen
-  ; Installation. Dann bleibt der Kill-Switch-Zustand erhalten; die neue
-  ; Version raeumt ihn beim Start ueber recoverStaleState() auf bzw. aktiviert
-  ; ihn neu. Waehrend des Updates bleibt der Verkehr also gesperrt (fail-closed),
-  ; wie es der Kill-Switch vorsieht.
+  ; Installation. Die App hat den Kill-Switch vorher geloest (README,
+  ; "Pflicht-Updates"); die neue Version schaltet ihn beim Verbinden wieder ein.
+  ; Regeln, die trotzdem noch da sind, raeumt sie beim Start auf.
   ${IfNot} ${isUpdated}
     !insertmacro GC_CLEANUP_KILLSWITCH_FIREWALL
 
