@@ -163,6 +163,8 @@ function install({ app, env }) {
 
   stubModule(coreFile('src/system/wireguard-native'), FakeWireGuardService);
   stubModule(coreFile('src/system/killswitch'), FakeKillSwitch);
+  // state.onlyOldAddress: the name of the VPN server cannot be resolved
+  stubModule(coreFile('src/system/server-address'), class { get onlyOld() { return state.onlyOldAddress === true; } });
   stubModule(coreFile('src/system/rdp-allow'), FakeRdpAllow);
   stubModule(coreFile('src/system/dns-policy'), FakeDnsPolicy);
 

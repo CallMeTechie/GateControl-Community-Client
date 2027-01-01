@@ -226,6 +226,18 @@ test.describe('connect and disconnect', () => {
     await expect.poll(() => toasts(app), { timeout: 20000 }).toMatch(/Der VPN-Server antwortet nicht|The VPN server does not answer/i);
   });
 
+  test('no answer, and only the old address of the server is known: what helps is said, where it helps', async ({ launchApp, mock }) => {
+    const { app, page } = await ready(launchApp, mock, { killSwitch: true });
+    await set(app, { noHandshake: true, onlyOldAddress: true });
+    await start(page);
+    await expect.poll(() => toasts(app), { timeout: 20000 }).toMatch(/nur seine bisherige Adresse|only knows its previous address/i);
+    await app.evaluate(() => { globalThis.__gcE2E.toasts.length = 0; });
+    mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false }, 'e2e0000000000031');
+    await page.evaluate(() => window.gatecontrol.policy.refresh());
+    await start(page);
+    await expect.poll(() => toasts(app), { timeout: 20000 }).toMatch(/Versuch es gleich noch einmal|Try again in a moment/i);
+  });
+
   test('the kill switch is switched while connecting: the window goes on saying that it connects', async ({ launchApp, mock }) => {
     const { app, page, events } = await ready(launchApp, mock);
     await set(app, { wgWaits: true });

@@ -412,6 +412,7 @@ function showWindow() {
 
 // ── WireGuard Tunnel ─────────────────────────────────────────
 /** Ein Ablauf für Verbinden, Neuverbinden und Trennen (Core connection-flow): Wer trennt, beendet, was gerade läuft. */
+let onlyOldAddress = false; // zuletzt am Server gescheitert, und sein Name ließ sich nicht auflösen
 const flow = createConnectionFlow({
 	log,
 	tunnel: {
@@ -425,7 +426,12 @@ const flow = createConnectionFlow({
 	},
 	// Erst wenn der Server geantwortet hat, steht das VPN: Der Adapter entsteht auch mit einer Konfiguration, die nicht mehr gilt.
 	// Wartet niemand davor, bekommt ein langsamer Server mehr Zeit.
-	verify: ({ auto }) => waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: 250 }),
+	verify: async ({ auto }) => {
+		const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: 250 });
+		// Gesperrt ist auch die Frage nach dem Namen des Servers. Abbrechen hilft, solange die Richtlinie die Sperre nicht vorschreibt.
+		onlyOldAddress = !ok && killSwitch.enabled && clientPolicy.getPolicy().killSwitch !== 'required' && await wgService.onlyOldAddress();
+		return ok;
+	},
 	reconnectDelay,
 });
 
@@ -546,7 +552,7 @@ function connectFailed(err, { aborted }) {
 		return;
 	}
 	log.error('Tunnel-Verbindung fehlgeschlagen:', err);
-	const message = err.code === 'no_handshake' ? t('notify.noHandshake')
+	const message = err.code === 'no_handshake' ? t(onlyOldAddress ? 'notify.oldAddress' : 'notify.noHandshake')
 		: err.code === 'no_config' ? t('notify.noConfig')
 		: err.code === 'kill_switch' ? t(killSwitch.enabled ? 'ui.killswitch.onFailedBlocking' : 'ui.killswitch.onFailedOpen')
 			: err.message;
@@ -834,7 +840,7 @@ async function installUpdate() {
 			getUpdater: () => updater,
 			log,
 			// auch ein Verbinden, das gerade läuft, endet vor dem Installer
-			isConnected: () => tunnelState.connected || flow.busy,
+			isConnected: () => tunnelState.connected || flow.busy || autoConnect.active,
 			disconnect: () => disconnectTunnel(),
 			reconnect: async () => {
 				await connectTunnel();
@@ -1386,7 +1392,7 @@ async function withTimeout(promise, ms) {
 
 async function releaseTunnel() {
 	// Hängt ein Schritt davor, bleibt dem Kill-Switch noch Zeit: Sonst wäre der PC bis zum nächsten Start gesperrt.
-	const busy = tunnelState.connected || flow.busy;
+	const busy = tunnelState.connected || flow.busy || autoConnect.active;
 	if (busy) await withTimeout(disconnectTunnel(), 8000);
 	// Remove the firewall rules for this session only; the kill-switch
 	// preference stays on and is applied again on the next connect.
