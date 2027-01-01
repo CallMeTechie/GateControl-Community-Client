@@ -430,4 +430,29 @@ test.describe('one page for a while', () => {
     await expect.poll(() => sent(dns, 'POST', 'pages/answer').map((r) => r.body)).toEqual([{ id: 3, allow: false }]);
     await expect(page.locator(`${PAGES} [data-card="ask-3"]`)).toHaveCount(0);
   });
+
+  test('what a parent picked holds while the list is drawn again: how long, for which question, for which child', async ({ launchApp, mock }) => {
+    const dns = mock.setDns();
+    const q = (id, name) => ({ id, domain: `seite${id}.example`, list: 'ads', state: 'open', at: new Date().toISOString(), expiresAt: null, device: { peerId: 30 + id, name: `${name}s Tablet` }, userId: id, name, by: null, until: null, can: 'allow', danger: false });
+    const kid = (id, name) => ({ userId: id, name, devices: [{ peerId: 30 + id, name: 'Tablet' }], running: [] });
+    dns.pages = { mode: 'allow', recent: [], inbox: [q(3, 'Mia'), q(4, 'Ben')], children: [kid(3, 'Mia'), kid(4, 'Ben')] };
+    const { page } = await open(launchApp, mock);
+    await at(page, 'for-4').selectOption('15');
+    await at(page, 'child').selectOption('34');
+    await page.evaluate(() => { document.querySelector('#dns-pages [data-act="for-4"]').focus(); document.querySelector('#dns-pages [data-act="for-4"]').id = 'old'; });
+    await refresh(page);
+    await expect(page.locator('#old')).toHaveCount(0); // drawn again
+    await expect(at(page, 'for-4')).toBeFocused();
+    await expect(at(page, 'for-4')).toHaveValue('15');
+    await expect(at(page, 'for-3')).toHaveValue('60');
+    await at(page, 'type-child').fill('shop.example');
+    await at(page, 'check-child').click();
+    await expect(page.locator(`${PAGES} .dnsq-more`)).toContainText('Ben · Tablet');
+    // another child: the answer for the one before is gone
+    await at(page, 'child').selectOption('33');
+    await expect(page.locator(`${PAGES} .dnsq-more`)).toHaveCount(0);
+    await at(page, 'yes-4').click();
+    await expect.poll(() => sent(dns, 'POST', 'pages/answer').map((r) => r.body)).toEqual([{ id: 4, allow: true, for: 15 }]);
+    expect(sent(dns, 'POST', 'pages/check').map((r) => r.body)).toEqual([{ domain: 'shop.example', peerId: 34 }]);
+  });
 });

@@ -50,7 +50,7 @@
 	function mount(o) {
 		const { host, api, t, state } = o;
 		const T = (k, p) => t(`dnsProtect.pages.${k}`, p);
-		const S = { snap: null, recent: null, open: null, typed: {}, peer: null, fresh: false, busy: false, msg: null, shown: true };
+		const S = { snap: null, recent: null, open: null, typed: {}, longs: {}, peer: null, fresh: false, busy: false, msg: null, shown: true };
 		let sayTimer = null;
 		let asking = false;
 
@@ -118,10 +118,12 @@
 		const tag = (text, tone) => el('span', { class: `dnsq-tag t-${tone}`, text });
 		const row = (domain, sub, end, attrs = {}) => el('li', { class: 'dnsq-row', ...attrs }, [el('div', { class: 'dnsq-t' }, [el('span', { class: 'mono dnsq-dom', text: domain }), el('span', { class: 'dnsq-desc', text: sub })]), el('div', { class: 'dnsq-end' }, end)]);
 
-		function longSelect(p, current, set) {
-			return el('select', { class: 'inp dnsq-sel', 'data-act': 'for', 'aria-label': T('how_long'), disabled: S.busy, on: { change: (e) => set(e.target.value === 'morning' ? 'morning' : Number(e.target.value)) } },
+		function longSelect(p, current, set, act = 'for') {
+			return el('select', { class: 'inp dnsq-sel', 'data-act': act, 'aria-label': T('how_long'), disabled: S.busy, on: { change: (e) => set(e.target.value === 'morning' ? 'morning' : Number(e.target.value)) } },
 				p.choices.map((c) => el('option', { value: String(c.for), text: forText(c), selected: c.for === current })));
 		}
+		/** What was picked for a child's question: it stays while the list is drawn again. */
+		const longOf = (p, id) => (p.choices.some((c) => c.for === S.longs[id]) ? S.longs[id] : defaultFor(p));
 		const defaultFor = (p) => (p.choices.some((c) => c.for === 60) ? 60 : p.choices[0] && p.choices[0].for);
 
 		/** What opens under a row: how long, the question to the parents, or why not. */
@@ -142,6 +144,7 @@
 			return el('li', { class: 'dnsq-more', role: 'group', 'aria-label': x.domain, on: keys }, [
 				// from the list the page stands right above
 				x.typed ? el('span', { class: 'mono dnsq-dom', text: x.domain }) : null,
+				x.device ? desc(`${T('device')}: ${x.device}`) : null,
 				desc(T('below')),
 				x.note ? desc(x.note) : null,
 				desc(T(ask ? 'hint_ask' : 'only_device')),
@@ -168,12 +171,11 @@
 		function cards(p) {
 			const out = [];
 			for (const a of p.inbox) {
-				const x = { for: defaultFor(p) };
 				out.push(card(`ask-${a.id}`, [
 					title(T('inbox', { name: a.name }), tag(T('open'), 'warn')),
 					el('ul', { class: 'dnsq-list' }, [row(a.domain, T('inbox_row', { time: a.at ? hm(a.at) : '–', device: a.device ? a.device.name : '–' }) + (a.list ? ` · ${T('blocked_by', { list: listName(a.list) })}` : ''), [a.danger ? tag(T('dangerous'), 'err') : null])]),
 					a.danger ? el('div', { class: 'dnsq-more t-err' }, [el('strong', { text: T('danger_title') }), desc(T('inbox_danger'))]) : a.can === 'allow' ? null : desc(T(a.can === 'wait' ? 'wait' : 'always_blocked')),
-					el('div', { class: 'dnsq-btns' }, [a.can === 'allow' ? longSelect(p, x.for, (v) => { x.for = v; }) : null, a.can !== 'allow' ? null : btn(`yes-${a.id}`, T('allow'), () => change('answer', { id: a.id, allow: true, for: x.for }, T('allowed_done')), 'btn-pri'), btn(`no-${a.id}`, T('deny'), () => change('answer', { id: a.id, allow: false }, T('denied_done')))]),
+					el('div', { class: 'dnsq-btns' }, [a.can === 'allow' ? longSelect(p, longOf(p, a.id), (v) => { S.longs[a.id] = v; }, `for-${a.id}`) : null, a.can !== 'allow' ? null : btn(`yes-${a.id}`, T('allow'), () => change('answer', { id: a.id, allow: true, for: longOf(p, a.id) }, T('allowed_done')), 'btn-pri'), btn(`no-${a.id}`, T('deny'), () => change('answer', { id: a.id, allow: false }, T('denied_done')))]),
 					desc(T('inbox_hint', { name: a.name })),
 				]));
 			}
@@ -211,9 +213,12 @@
 			const devices = p.children.flatMap((k) => k.devices.map((d) => ({ id: d.peerId, label: `${k.name} · ${d.name}` })));
 			if (devices.length) {
 				if (!devices.some((d) => d.id === S.peer)) S.peer = devices[0].id;
+				// an answer for another device than the one that is chosen now
+				if (S.open && S.open.key === 'child:typed' && S.open.peerId !== S.peer) S.open = null;
+				if (S.open && S.open.key === 'child:typed') S.open.device = devices.find((d) => d.id === S.peer).label;
 				const run = p.children.flatMap((k) => k.running);
 				out.push(card('children', [
-					title(T('children'), el('select', { class: 'inp dnsq-sel', 'data-act': 'child', 'aria-label': T('device'), on: { change: (e) => { S.peer = Number(e.target.value); if (S.open && S.open.key === 'child:typed') S.open = null; render(); } } }, devices.map((d) => el('option', { value: String(d.id), text: d.label, selected: d.id === S.peer })))),
+					title(T('children'), el('select', { class: 'inp dnsq-sel', 'data-act': 'child', 'aria-label': T('device'), disabled: S.busy, on: { change: (e) => { S.peer = Number(e.target.value); if (S.open && S.open.key === 'child:typed') S.open = null; render(); } } }, devices.map((d) => el('option', { value: String(d.id), text: d.label, selected: d.id === S.peer })))),
 					desc(T('children_hint')), run.length ? el('ul', { class: 'dnsq-list' }, run.map((g) => runningRow(g, false))) : null, ...typed(p, 'child', () => S.peer, null),
 				]));
 			}
