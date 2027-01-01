@@ -513,6 +513,8 @@ async function connectTunnel() {
 		checkPeerExpiry();
 
 	} catch (err) {
+		// Disconnected meanwhile: not an error; the disconnect says what the state is.
+		if ((err.code || err.reason) === 'aborted') { log.info('Verbinden beendet: inzwischen getrennt'); return; }
 		log.error('Tunnel-Verbindung fehlgeschlagen:', err);
 		updateTray('disconnected');
 		broadcastState('error', err.message);
