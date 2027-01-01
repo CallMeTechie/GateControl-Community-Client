@@ -56,3 +56,31 @@
 @container main (max-width: 639px) {
 	.gc .dnsp-kv { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* „Eine Seite geht nicht?“ (dns-pages-view.js): one blocked page opened for a while */
+.dnsq-wrap { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.dnsq-wrap[hidden] { display: none; }
+.dnsq { padding: 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dnsq p { margin: 0; }
+.dnsq-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dnsq-head h2 { margin: 0; }
+.dnsq-head > :last-child:not(h2) { margin-left: auto; }
+.dnsq-desc { font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.dnsq-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dnsq-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.dnsq-t { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dnsq-dom { font-size: 13.5px; overflow-wrap: anywhere; user-select: text; }
+.dnsq-end, .dnsq-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dnsq-left { font-size: 13px; color: var(--acc-t); font-variant-numeric: tabular-nums; }
+.dnsq-more { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; padding: 14px; border-radius: 10px; background: var(--panel2); }
+.dnsq-more.t-err { background: var(--err-bg); }
+.dnsq-more.t-err > strong { color: var(--err); overflow-wrap: anywhere; }
+.dnsq-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.dnsq-sel { width: auto; max-width: 100%; }
+.dnsq-in { flex: 1 1 220px; min-width: 0; width: auto; }
+.dnsq-tag { padding: 3px 9px; border-radius: 8px; font-size: 12px; font-weight: 600; background: var(--panel2); color: var(--muted); }
+.dnsq-tag.t-ok { background: var(--acc-bg); color: var(--acc-t); }
+.dnsq-tag.t-warn { background: var(--warn-bg); color: var(--warn); }
+.dnsq-tag.t-err { background: var(--err-bg); color: var(--err); }
+.dnsq-tip, .dnsq-msg { padding: 10px 14px; border-radius: 10px; font-size: 13px; line-height: 1.45; background: var(--acc-bg); }
+.dnsq-msg.t-err { background: var(--err-bg); color: var(--err); }

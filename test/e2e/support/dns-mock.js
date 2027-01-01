@@ -20,6 +20,8 @@
  *     internet: ms | null,   // plugin 1.1.0: "Internet pausiert" (Familie) until then
  *     profile: { id, name, safeSearch, home? } | null,   // home: plugin 1.2.0
  *   });
+ *   dns.pages = { mode, recent: [{ domain, list, danger, can }], can, inbox, children, refuse } | null
+ *                                                // plugin 1.3.0: "Eine Seite geht nicht?"; null: an older plugin
  *   dns.log → [{ method, route, body, lang }]
  *   dns.fail = { status, code, error, reason }   // every plugin call is refused like this (null: none);
  *                                                // 404 without error: the core's (reason 'plugin_unavailable' from 1.301.0)
@@ -42,6 +44,7 @@ function createDns({
   const state = {
     plugin, filter, device, counters, top, me, outageSince, internet, profile,
     may: { durations: [5, 30, 60], maxMinutes: 60, forever: false, reason: null, ...may },
+    pages: null, grants: [], asks: [],
     pause: null, // { scope, until (ms | null), openEnd, since (ms), by }
     log: [], fail: null, clock: null,
   };
@@ -88,6 +91,11 @@ function createDns({
         pause: can, resume: st === 'paused' && !forAll, extend: st === 'paused' && !forAll && !p.openEnd && !blocked,
         reason: can ? null : reason || null, durations: blocked === 'internet_paused' ? [] : state.may.durations, maxMinutes: state.may.maxMinutes, forever: state.may.forever && blocked !== 'internet_paused',
       },
+      ...(state.pages ? { pages: {
+        mode: state.pages.mode || 'allow', reason: null, recent: !!state.pages.recent, danger: state.pages.danger === true,
+        choices: [{ for: 15, minutes: 15 }, { for: 60, minutes: 60 }, { for: 'morning', until: iso(now + 600 * MIN) }],
+        running: state.grants, asks: state.asks, inbox: state.pages.inbox || [], children: state.pages.children || [],
+      } } : {}),
       today: [], devices: [], manage: false, log: { enabled: true, visible: true },
       serverTime: iso(now),
     };
@@ -138,6 +146,19 @@ function createDns({
       if (p && p.scope === 'all') return refuse(403, 'not_allowed', { reason: 'paused_for_all', error: 'Nur ein Admin schaltet wieder ein.' });
       state.pause = null;
       return ok({ resumed: !!p, status: state.status() });
+    }
+
+    if (state.pages && path === 'pages/recent' && method === 'GET') return ok({ entries: (state.pages.recent || []).map((e) => ({ agoSeconds: 5, asked: null, danger: false, ...e })) });
+    if (state.pages && path.startsWith('pages/') && method === 'POST') {
+      if (path === 'pages/check') return ok({ page: { domain: 'shop.example', blocked: true, danger: false, alwaysBlocked: false, list: 'ads', can: state.pages.can || 'allow', device: null } });
+      if (state.pages.refuse) return refuse(state.pages.refuse.status, state.pages.refuse.code, { error: state.pages.refuse.error });
+      const now = state.now();
+      if (path === 'pages/allow') state.grants = [...state.grants, { id: state.grants.length + 1, domain: body.domain, peerId: 21, device: 'Annas Laptop', since: iso(now), until: iso(now + (body.for || 15) * MIN), danger: false, by: state.me, byMe: true }];
+      else if (path === 'pages/end') state.grants = state.grants.filter((g) => g.id !== body.id);
+      else if (path === 'pages/ask') state.asks = [...state.asks, { id: 9, domain: body.domain, list: 'ads', state: 'open', at: iso(now), expiresAt: iso(now + 120 * MIN), device: null, userId: 2, name: 'Anna', by: null, until: null }];
+      else if (path === 'pages/answer') state.pages = { ...state.pages, inbox: (state.pages.inbox || []).filter((x) => x.id !== body.id) };
+      else return refuse(404, 'not_found');
+      return ok({ status: state.status() });
     }
 
     return refuse(404, 'not_found');
