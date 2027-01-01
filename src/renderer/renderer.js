@@ -187,6 +187,7 @@ let schoolView = null; // school-view.js instance (SCHULE section below)
 let gatedropView = null; // gatedrop-view.js instance (GATEDROP section below)
 let vaultView = null; // vault-view.js instance (VAULT section below)
 let dnsView = null; // dns-view.js instance: the card "DNS-Schutz" on "Übersicht" (DNS-SCHUTZ section below)
+let dnsPages = null;
 let dnsConn = null; // the tunnel state the card was last told
 let notifyRoutesView = null; // notify-routes.js in Settings › Benachrichtigungen
 
@@ -208,8 +209,8 @@ function navigateTo(page) {
 	if (page === 'logs') refreshLogs();
 	if (page === 'status') redrawBandwidthGraph();
 	// DNS-Schutz: the status is asked more often while the card is on screen
-	if (page === 'status' && prev !== 'status') dnsView?.show();
-	else if (prev === 'status' && page !== 'status') dnsView?.hide();
+	if (page === 'status' && prev !== 'status') { dnsView?.show(); dnsPages?.show(); }
+	else if (prev === 'status' && page !== 'status') { dnsView?.hide(); dnsPages?.hide(); }
 	if (page === 'inbox') renderInbox();
 	// Chats: "active" / read marks only while the page is shown
 	if (page === 'chats' && prev !== 'chats') chatView?.show();
@@ -284,6 +285,7 @@ function updateDOM() {
 	gatedropView?.relabel();
 	vaultView?.relabel();
 	dnsView?.relabel();
+	dnsPages?.relabel();
 	notifyRoutesView?.render();
 }
 
@@ -2684,6 +2686,10 @@ dnsView = window.gatecontrol.dnsProtect && window.GCDnsView && $('#dns-protect')
 		getLocale: () => window.gatecontrol.i18n.getLocale(),
 		isConnected: () => isConnected(),
 	})
+	: null;
+// "Eine Seite geht nicht?" under it (dns-pages-view.js)
+dnsPages = window.gatecontrol.dnsProtect && window.GCDnsPages && $('#dns-pages')
+	? window.GCDnsPages.mount({ host: $('#dns-pages'), api: window.gatecontrol.dnsProtect, t, state: window.GCDnsState, title: 'card-title', getLocale: () => window.gatecontrol.i18n.getLocale() })
 	: null;
 if (dnsView && currentPage !== 'status') dnsView.hide();
 

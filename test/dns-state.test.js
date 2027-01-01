@@ -124,6 +124,7 @@ describe('the card', () => {
     assert.equal(v.pause, null);
     assert.deepEqual(v.banner, { tone: 'info', icon: 'lock', title: 'dnsProtect.banner.notAllowedTitle', text: 'dnsProtect.banner.profile' });
     assert.equal(DS.cardView(snap(data({ may: { ...MAY, pause: false, reason: 'admins_only' } })), ctx(), t).banner.text, 'dnsProtect.banner.admins_only');
+    assert.equal(DS.cardView(snap(data({ may: { ...MAY, pause: false, reason: 'children' } })), ctx(), t).banner.text, 'dnsProtect.banner.children');
     // no reason the card explains: the state only
     const plain = DS.cardView(snap(data({ may: { ...MAY, pause: false, reason: null } })), ctx(), t);
     assert.deepEqual([plain.pause, plain.banner, plain.state], [null, null, 'active']);
@@ -292,7 +293,7 @@ describe('the page and main', () => {
     assert.doesNotMatch(html, /id="nav-dns/);
     assert.match(renderer, /window\.gatecontrol\.dnsProtect && window\.GCDnsView/);
     // the card is told when the start page is shown and when the tunnel goes up or down
-    assert.match(renderer, /page === 'status' && prev !== 'status'\) dnsView\?\.show\(\)/);
+    assert.match(renderer, /page === 'status' && prev !== 'status'\) \{ dnsView\?\.show\(\); dnsPages\?\.show\(\);/);
     assert.match(renderer, /dnsView\?\.connection\(\)/);
     assert.match(renderer, /dnsView\?\.relabel\(\)/);
   });
@@ -337,6 +338,14 @@ describe('the page and main', () => {
     for (const k of ['byMe', 'byOther', 'plain']) { keys.add(`dnsProtect.note.${k}`); keys.add(`dnsProtect.note.${k}Open`); }
     // the tray entries are built by the core (utils/dns-protect.js)
     for (const k of ['active', 'pausedUntil', 'paused', 'fallback', 'unfiltered', 'pause', 'resume', 'internetPaused']) keys.add(`dnsProtect.tray.${k}`);
+    // "Eine Seite geht nicht?" (dns-pages-view.js): T('x') is dnsProtect.pages.x, some with a variable part
+    if (de.dnsProtect.pages) {
+      const pv = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'dns-pages-view.js'), 'utf8');
+      for (const m of pv.matchAll(/\bT\('([a-z0-9_]+)'/g)) keys.add(`dnsProtect.pages.${m[1]}`);
+      for (const m of pv.matchAll(/'([a-z][a-z0-9_]+)'/g)) if (typeof de.dnsProtect.pages[m[1]] === 'string') keys.add(`dnsProtect.pages.${m[1]}`);
+      for (const m of pv.matchAll(/'(dnsProtect\.[a-zA-Z0-9_.]+)'/g)) keys.add(m[1]);
+      for (const x of ['for_15', 'for_60', 'state_open', 'state_allowed', 'state_denied', 'state_expired', 'reasons.profile', 'reasons.children', 'lists.ads', 'lists.malware', 'lists.adult', 'lists.gambling', 'lists.ads_stevenblack']) keys.add(`dnsProtect.pages.${x}`);
+    }
     assert.ok(keys.size > 70, `found ${keys.size} keys`);
     for (const k of keys) {
       assert.equal(typeof get(de, k), 'string', `${k} missing in core de.json`);
