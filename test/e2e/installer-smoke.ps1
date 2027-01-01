@@ -23,6 +23,7 @@ $cfg = @{
     # Created by build/installer.nsh customInstall, removed by customUnInstall.
     InstallRules  = @('GateControl Pro WireGuard', 'GateControl Pro RDP', 'GateControl Pro GateDrop')
     DataDir       = 'gatecontrol-client-pro'
+    UpdateDir     = 'GateControl Pro Update'
     # URL protocol of the toast buttons (app: setAsDefaultProtocolClient, HKCU)
     Protocol      = 'gatecontrol-pro'
     # Task Scheduler task "start with Windows" (src/main/autostart.js)
@@ -34,6 +35,7 @@ $cfg = @{
     RulePrefix    = 'GateControl_Community'
     InstallRules  = @('GateControl Community GateDrop')
     DataDir       = 'gatecontrol-client'
+    UpdateDir     = 'GateControl Community Update'
     # URL protocol of the toast buttons (app: setAsDefaultProtocolClient, HKCU)
     Protocol      = 'gatecontrol-community'
     # Task Scheduler task "start with Windows" (src/main/autostart.js)
@@ -211,6 +213,27 @@ if ($cfg.RunValue) {
 $mainLog = Join-Path $userData 'logs\main.log'
 if (Test-Path $mainLog) { Select-String -Path $mainLog -Pattern 'Autostart' | Select-Object -Last 4 | ForEach-Object { Write-Host "  log: $($_.Line)" } }
 
+# ── Folders for updates ──────────────────────────────────
+# The app takes "… Update", or "… Update 2" to "5" when there is one already that is not its own (core admin-dir.js).
+# The uninstaller removes those of the app, nothing else and nothing behind a link.
+Write-Host "`n== Folders for updates"
+$updBase = Join-Path $env:ProgramFiles $cfg.UpdateDir
+$elsewhere = Join-Path $env:RUNNER_TEMP 'gc-upd-elsewhere'
+if (Test-Path $updBase) { throw "$updBase is there before the test" }
+New-Item -ItemType Directory -Force -Path $updBase, $elsewhere | Out-Null
+'x' | Set-Content (Join-Path $updBase 'Setup.exe')
+'x' | Set-Content (Join-Path $elsewhere 'Setup.exe')
+Push-Location (Join-Path $PSScriptRoot '..\..')
+$updOwn = node -e "console.log(require('@gatecontrol/client-core/src/utils/admin-dir').adminDir(process.argv[1]))" $cfg.UpdateDir
+Pop-Location
+Check ($updOwn -eq "$updBase 2") "the app takes another folder beside one that is not its own ($updOwn)"
+foreach ($f in 'Setup.exe', 'Setup.exe.1-ab.part') { 'x' | Set-Content (Join-Path "$updBase 2" $f) }
+New-Item -ItemType Junction -Path "$updBase 3" -Target $elsewhere | Out-Null
+# one of the app with a file it did not put there
+New-Item -ItemType Directory -Path "$updBase 4" | Out-Null
+Set-Acl -Path "$updBase 4" -AclObject (Get-Acl "$updBase 2")
+foreach ($f in 'Setup.exe', 'notes.txt') { 'x' | Set-Content (Join-Path "$updBase 4" $f) }
+
 # ── Uninstall ────────────────────────────────────────────
 Write-Host "`n== Silent uninstall"
 $p = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
@@ -231,6 +254,12 @@ $left = @(GcRules | Where-Object { $n = $_.Name; -not ($rulesBefore | Where-Obje
 Check ($left.Count -eq 0) "all GateControl firewall rules removed: $(($left | ForEach-Object DisplayName) -join ', ')"
 Check ((OutboundPolicy) -eq $policyBefore) "outbound firewall policy unchanged after uninstall"
 Check (-not (Test-Path $protoKey)) "URL protocol $($cfg.Protocol):// removed by uninstall"
+Check (-not (Test-Path "$updBase 2")) "folder for updates of the app removed"
+Check (Test-Path (Join-Path $updBase 'Setup.exe')) "a folder of the same name that is not of the app stays"
+Check ((Test-Path "$updBase 3") -and (Test-Path (Join-Path $elsewhere 'Setup.exe'))) "nothing removed behind a link"
+Check ((Test-Path (Join-Path "$updBase 4" 'notes.txt')) -and -not (Test-Path (Join-Path "$updBase 4" 'Setup.exe'))) "a file the app did not make stays"
+if (Test-Path "$updBase 3") { [IO.Directory]::Delete("$updBase 3") }
+foreach ($d in $updBase, "$updBase 2", "$updBase 4", $elsewhere) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
 
 schtasks /Query /TN $task *> $null
 Check ($LASTEXITCODE -ne 0) "autostart task $task removed by uninstall"

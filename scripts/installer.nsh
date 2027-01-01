@@ -364,6 +364,30 @@
 !macroend
 ; ====================== Ende GateDrop ===================================
 
+; ======================================================================
+; Ordner fuer heruntergeladene Updates (core utils/admin-dir.js)
+; Gibt es "${GC_UPDATE_DIR}" schon mit anderen Rechten, nimmt die App
+; "... 2" bis "... 5". Entfernt wird nur, was so aussieht, wie die App es
+; anlegt: keine Verknuepfung, Besitzer Administratoren oder SYSTEM, Rechte
+; nicht geerbt, alle anderen duerfen hoechstens lesen (0x1200a9). Darin nur
+; Installer (.exe) und angefangene Downloads (.part), dann der leere Ordner.
+; Ohne PowerShell-Cmdlets, damit kein Modul geladen wird. Gelingt etwas nicht,
+; bleibt der Ordner stehen.
+; ======================================================================
+!define GC_UPDATE_DIR "GateControl Community Update"
+
+!macro GC_REMOVE_UPDATE_FOLDERS
+  Push $0
+  ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    StrCpy $0 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${Else}
+    StrCpy $0 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+  nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$adm='S-1-5-32-544','S-1-5-18'; $$sid=[Security.Principal.SecurityIdentifier]; foreach ($$n in '',' 2',' 3',' 4',' 5') { try { $$d=[IO.DirectoryInfo]('$PROGRAMFILES64\${GC_UPDATE_DIR}'+$$n); if (-not $$d.Exists -or ([int]$$d.Attributes -band 1024)) { continue }; $$a=$$d.GetAccessControl(); $$r=@($$a.GetAccessRules($$true,$$true,$$sid)); $$ok=$$a.AreAccessRulesProtected -and $$r.Count -gt 0 -and $$adm -contains $$a.GetOwner($$sid).Value; foreach ($$e in $$r) { if ([int]$$e.AccessControlType -or ($$adm -notcontains $$e.IdentityReference.Value -and [int]$$e.FileSystemRights -ne 1179817)) { $$ok=0 } }; if (-not $$ok) { continue }; foreach ($$f in $$d.GetFiles()) { if ('.exe','.part' -contains $$f.Extension) { try { $$f.Delete() } catch { } } }; $$d.Delete() } catch { } }; exit 0"`
+  Pop $0
+  Pop $0
+!macroend
+
 !macro customInstall
   ; GateDrop: eingehend TCP 47731, nur aus dem lokalen Subnetz
   ; (Programmpfad ueber ${APP_EXECUTABLE_FILENAME}, den electron-builder aus
@@ -390,9 +414,7 @@
 
     ; Ordner fuer heruntergeladene Updates (core utils/admin-dir.js). Bei einem
     ; Update bleibt er: Der neue Installer laeuft gerade daraus.
-    Delete "$PROGRAMFILES64\GateControl Community Update\*.exe"
-    Delete "$PROGRAMFILES64\GateControl Community Update\*.part"
-    RMDir "$PROGRAMFILES64\GateControl Community Update"
+    !insertmacro GC_REMOVE_UPDATE_FOLDERS
 
     ; URL-Protokoll der Knoepfe in Windows-Benachrichtigungen. Die App
     ; registriert es selbst (setAsDefaultProtocolClient, HKCU); bei einem

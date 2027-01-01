@@ -314,12 +314,27 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
     for (const c of calls) assert.match(c, /^"(?:\$SYSDIR\\|\$INSTDIR\\|\$\{GC_DRIVE_SYNC_EXE\}|\$[01]")/, c.slice(0, 80));
   });
 
-  it('removes the folder for updates, only on a real uninstall', () => {
+  it('removes the folders for updates the app made, only on a real uninstall', () => {
     const body = macroBody('customUnInstall');
-    const at = body.search(/RMDir "\$PROGRAMFILES64\\GateControl (?:Pro|Community) Update"/);
+    const at = body.indexOf('!insertmacro GC_REMOVE_UPDATE_FOLDERS');
     const start = body.indexOf('${IfNot} ${isUpdated}');
     assert.ok(start >= 0 && at > start && at < body.lastIndexOf('${EndIf}'));
-    assert.ok(!/RMDir \/r/.test(body));
+    assert.ok(!/RMDir \/r/.test(code) && !/Update\\\*/.test(code));
+    const ps = resolveDefines(macroBody('GC_REMOVE_UPDATE_FOLDERS').match(/-Command "([^"]*)"/)[1]);
+    assert.ok(ps.includes("'$PROGRAMFILES64\\GateControl Community Update'+$$n"));
+    // every name the core may take, and the rights it gives
+    const core = coreModule('src/utils/admin-dir.js');
+    if (core) {
+      const src = fs.readFileSync(core, 'utf8');
+      const last = Number(src.match(/for \(let i = 1; i <= (\d+); i\+\+\)/)[1]);
+      const names = ps.match(/foreach \(\$\$n in ([^)]*)\)/)[1].split(',').map((x) => x.slice(1, -1));
+      assert.deepEqual(names, Array.from({ length: last }, (_, i) => (i ? ` ${i + 1}` : '')));
+      assert.ok(ps.includes(`-ne ${Number(src.match(/const READ = '(0x[0-9a-f]+)'/)[1])}`));
+    }
+    // no link, no folder of somebody else, nothing below it, no module
+    for (const need of ['-band 1024', 'AreAccessRulesProtected', 'GetOwner', "'S-1-5-32-544','S-1-5-18'"]) assert.ok(ps.includes(need), need);
+    assert.ok(ps.indexOf('if (-not $$ok) { continue }') < ps.indexOf('.Delete()'));
+    assert.ok(!/Delete\(\$\$true\)|AllDirectories|Remove-Item|Get-|Set-/.test(ps));
   });
 
   it('removes the autostart task the app registers, only on a real uninstall', () => {
