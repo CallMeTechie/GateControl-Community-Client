@@ -189,6 +189,11 @@ function install({ app, env }) {
   const realHello = require(helloFile);
   const { createFakeHello } = require('./hello-fake');
   state.hello = { fake: null };
+  // Linux runs (xvfb, no keyring): safeStorage with its in-memory key, so the DPAPI-bound parts can be tested there; Windows
+  // keeps the real DPAPI
+  const { safeStorage } = require('electron');
+  if (process.platform === 'linux' && safeStorage && typeof safeStorage.setUsePlainTextEncryption === 'function') safeStorage.setUsePlainTextEncryption(true);
+
   state.useFakeHello = () => { state.hello.fake = createFakeHello(); return true; };
   stubModule(helloFile, {
     ...realHello,
