@@ -534,6 +534,9 @@ describe('chat-state: Messenger 1.4.0', () => {
 		assert.equal(v.head, 'chat.action.headRequest(Lena)');
 		const done = CS.actionView({ ...req, action: { ...req.action, state: 'done', can: { approve: true } } }, c, cx14);
 		assert.deepEqual([done.approve, done.stateText], [false, 'chat.action.state.done']);
+		// Messenger 1.28.4: allowed, but the action is only under way — not „Erledigt“
+		const allowed = (result) => CS.actionView({ ...req, action: { ...req.action, state: 'done', result } }, c, cx14).stateText;
+		assert.deepEqual([allowed({ ok: true, pending: true }), allowed({ ok: true })], ['chat.action.state.allowed', 'chat.action.state.done']);
 		const run = CS.actionView({ senderId: 7, action: { mode: 'run', label: 'Licht', state: 'open', can: { run: true } } }, c, cx14);
 		assert.equal(run.run, true);
 		assert.equal(run.stateText, '');

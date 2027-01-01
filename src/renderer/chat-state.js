@@ -955,7 +955,7 @@
 		if (a.mode === 'grant' && a.grant) {
 			sub = t('chat.action.grantTo', { name: nameOf(c, a.grant.toUserId, ctx), time: hm(a.grant.until, ctx.locale) });
 		}
-		const stateText = state === 'open' ? (a.mode === 'request' ? t('chat.action.waiting') : '') : t(`chat.action.state.${state}`);
+		const stateText = state === 'open' ? (a.mode === 'request' ? t('chat.action.waiting') : '') : t(`chat.action.state.${state === 'done' && a.result && a.result.pending === true ? 'allowed' : state}`); // under way (Messenger 1.28.4): allowed, not done
 		const open = state === 'open';
 		return {
 			head, label, sub, state, stateText,
