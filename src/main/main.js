@@ -34,6 +34,7 @@ const {
   // kill-switch startup recovery, tray icon, update key loader.
   reconnectDelay,
   waitForHandshake,
+  networkAddresses,
   shouldOpenPortal,
   recoverKillSwitch,
   createConnectionFlow,
@@ -434,11 +435,12 @@ const flow = createConnectionFlow({
 	},
 	// Erst wenn der Server geantwortet hat, steht das VPN: Der Adapter entsteht auch mit einer Konfiguration, die nicht mehr gilt.
 	// Wartet niemand davor, bekommt ein langsamer Server mehr Zeit.
-	verify: async ({ auto }) => {
-		const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: 250 });
+	verify: async ({ auto, calm }) => {
+		const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: calm ? 2000 : 250 });
 		onlyOldAddress = !ok && killSwitch.enabled && await wgService.onlyOldAddress(); // gesperrt ist auch die Frage nach seinem Namen
 		return ok;
 	},
+	addresses: () => networkAddresses(), // beim Wiederherstellen: Kommt ein Netz zurück, wird der Tunnel gleich neu aufgebaut
 	reconnectDelay,
 });
 
@@ -608,9 +610,38 @@ function disconnectTunnel({ byPerson = false } = {}) {
 	return flow.disconnect(() => takeTunnelDown({ keepBlock }), { byPerson }).catch((err) => { connectFailed(err, { aborted: false }); });
 }
 /** Trennen und neu verbinden, notfalls mit weiteren Versuchen; trennt inzwischen jemand, bleibt es dabei. */
-function restartTunnel() {
-	const keepBlock = keepsBlock();
+async function restartTunnel({ configIsNew = false } = {}) {
+	let keepBlock = keepsBlock();
+	if (killSwitch.enabled && store.get('tunnel.killSwitch', false)) {
+		// Die Sperre bleibt zu: die neue Konfiguration holen, solange der bisherige Weg zum Server steht, dann den neuen
+		// VPN-Server durchlassen, erst dann den Tunnel wechseln.
+		const stops = flow.stops;
+		if (!configIsNew) await refreshConfig();
+		try { await killSwitch.enable(); } catch (err) { log.warn('Kill-switch before the restart:', err.message); }
+		if (flow.stops !== stops) return false; // inzwischen hat jemand getrennt
+		keepBlock = killSwitch.enabled;
+	}
 	return autoConnect.restart(() => takeTunnelDown({ keepBlock }));
+}
+
+/** Die Konfiguration vom Server auf den PC, wenn er antwortet und sie gilt. → ist sie eine andere? */
+async function refreshConfig() {
+	try {
+		const { stops } = flow;
+		const config = await apiClient.fetchConfig({ timeout: 5000 });
+		if (!config || !validateWgConfig(config).ok || flow.stops !== stops) return false;
+		rememberInternalDns();
+		if (config === await wgService.readConfig(WG_CONFIG_FILE)) return false;
+		await wgService.writeConfig(WG_CONFIG_FILE, config);
+		return true;
+	} catch (err) { log.warn('Config-Abruf fehlgeschlagen:', err.message); return false; }
+}
+
+/** Beim Wiederherstellen hat der VPN-Server nicht geantwortet: Ist das Gerät gesperrt, oder gilt eine neue Konfiguration? */
+async function askServer() {
+	const { stops } = flow;
+	const [isNew] = await Promise.all([refreshConfig(), connectionMonitor.askPeer()]);
+	if (isNew && flow.stops === stops) restartTunnel({ configIsNew: true }).catch((err) => log.warn('Neustart mit der neuen Konfiguration:', err.message));
 }
 
 async function takeTunnelDown({ keepBlock = false } = {}) {
@@ -717,6 +748,8 @@ async function toggleKillSwitch(enabled) {
 		enable: flow.up ? () => killSwitch.enable() : null,
 	});
 	if (ks.notice) notifyKillSwitch(ks.notice);
+	// Ohne „Mit Windows starten“ ist nach einem Herunterfahren mit Sperre niemand da, der sie aufhebt oder erklärt
+	else if (enabled === true && store.get('app.startWithWindows', true) !== true) showNotification(t('killswitch.label'), t('ui.killswitch.afterBoot'), { force: true });
 	broadcastState(tunnelStatus());
 	updateTray(trayState);
 }
@@ -742,6 +775,7 @@ async function handleDisconnect() {
 			updateTray('connecting');
 			broadcastState('reconnecting');
 		},
+		silent: askServer,
 		connected: () => {
 			tunnelState.connected = true;
 			tunnelState.connectedSince = new Date();
@@ -976,7 +1010,7 @@ function checkConfigNow() {
 			}
 			log.info('Neue Konfiguration vom Server erhalten');
 			await wgService.writeConfig(WG_CONFIG_FILE, newConfig);
-			if (flow.up) await restartTunnel(); // nicht, während jemand trennt
+			if (flow.up) await restartTunnel({ configIsNew: true }); // nicht, während jemand trennt
 		} catch (err) {
 			log.debug('Config-Poll fehlgeschlagen:', err.message);
 		}
@@ -1236,7 +1270,7 @@ function startIsOver() {
 app.whenReady().then(async () => {
 	app.setAppUserModelId('GateControl Client');
 	log.info('GateControl Client wird gestartet...');
-	beforeUpdate = afterUpdate.take(store, process.argv);
+	beforeUpdate = afterUpdate.look(store, process.argv); // verworfen, sobald das Fenster steht
 
 	await startGuard.must('Dienste', initServices);
 
@@ -1246,10 +1280,12 @@ app.whenReady().then(async () => {
 	// Kam der letzte Start danach nicht bis zum Fenster, kommt diesmal erst das Fenster.
 	let blocked = false;
 	let windowFirst = false;
-	if (store.get('tunnel.killSwitch', false) && connectsAtStart() && require('fs').existsSync(WG_CONFIG_FILE)) {
+	// Auch ohne zu verbinden: Vor dem Update war vorgeschrieben gesperrt, und die Person hatte abgebrochen.
+	const stayedBlocked = killSwitchRequired() && beforeUpdate?.blocking === true;
+	if (store.get('tunnel.killSwitch', false) && (connectsAtStart() || stayedBlocked) && require('fs').existsSync(WG_CONFIG_FILE)) {
 		windowFirst = !killSwitchRequired() && !startGuard.blocksNow(); // eine vorgeschriebene Sperre geht dafür nicht auf
-		// Gescheitert: beim Verbinden noch einmal, dann wird es gesagt
-		if (!windowFirst) blocked = await startGuard.step('Kill-Switch', () => killSwitch.enable()) !== 'failed';
+		// Gescheitert: beim Verbinden noch einmal, dann wird es gesagt. Was ein Absturz vorgeschrieben gesperrt ließ, bleibt zu.
+		if (!windowFirst) blocked = await startGuard.step('Kill-Switch', () => killSwitch.enable()) !== 'failed' || killSwitchRequired();
 	}
 	if (!blocked) await startGuard.step('Kill-Switch aufräumen', () => recoverKillSwitch({ killSwitch, store, wgService, log }));
 
@@ -1367,7 +1403,8 @@ app.whenReady().then(async () => {
 	// Fenster
 	createWindow();
 	const windowLoaded = new Promise((resolve) => { mainWindow.webContents.once('did-finish-load', resolve); });
-	windowLoaded.then(startIsOver);
+	powerMonitor.on('resume', () => flow.wake());
+	windowLoaded.then(() => { startIsOver(); afterUpdate.forget(store); });
 
 	// Push stream (no-op while switched off or without a server).
 	notifications.start();
@@ -1409,12 +1446,14 @@ app.whenReady().then(async () => {
 
 		if (configExists || hasServer) {
 			log.info('Auto-Connect aktiv, verbinde...');
+			const { stops } = flow;
 			if (windowFirst) {
 				showWindow();
 				await startGuard.step('Fenster', () => windowLoaded);
 				showNotification(t('killswitch.label'), t('ui.start.blockedLater'), { force: true });
 			}
-			autoConnect.run({ keep: !!beforeUpdate }).catch(() => {});
+			// inzwischen getrennt, ausgeschaltet oder beendet: nicht mehr
+			if (flow.stops === stops && !app.isQuitting && connectsAtStart()) autoConnect.run({ keep: !!beforeUpdate }).catch(() => {});
 		} else {
 			log.info('Keine Konfiguration vorhanden, überspringe Auto-Connect');
 			showWindow();

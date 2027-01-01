@@ -178,6 +178,54 @@ test.describe('connect and disconnect', () => {
     expect((await status(page)).connected).toBe(false);
   });
 
+  for (const what of ['the device is disabled', 'there is a new configuration']) {
+    test(`restoring without an answer, ${what}: the app finds out`, async ({ launchApp, mock }) => {
+      test.setTimeout(90000);
+      const { app, page, tunnels } = await up(launchApp, mock, { killSwitch: true });
+      const config = what === 'the device is disabled' ? null : mock.newConfig();
+      if (!config) mock.setPeerEnabled(false);
+      await set(app, config ? { answersTo: '10.8.0.7/32' } : { noHandshake: true });
+      const before = tunnels();
+      await app.evaluate(() => { const m = globalThis.__gcE2E.monitor; m.stop(); m.onDisconnect(); });
+      await expect.poll(tunnels, { timeout: 15000 }).toBe(before + 1);
+      expect((await status(page)).status).toBe('reconnecting');
+      await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume'); }); // does not wait for the half minute
+      if (config) await expect.poll(() => status(page), { timeout: 30000 }).toMatchObject({ connected: true, blocking: true });
+      else {
+        await expect.poll(async () => (await status(page)).status, { timeout: 30000 }).toBe('disconnected');
+        await expect.poll(() => status(page)).toMatchObject({ connected: false, blocking: false });
+        await expect.poll(() => toasts(app)).toMatch(/deaktiviert|gesperrt|disabled|blocked/i);
+      }
+    });
+  }
+
+  test('blocked when Windows shut down: opening the app lifts it without „connect automatically“, else it goes on blocking', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    for (const auto of [false, true]) {
+      const last = auto ? await launchApp({ again: one.dir, state: { tunnel: 'works' } }) : one;
+      await last.page.evaluate((on) => window.gatecontrol.config.set('tunnel.autoConnect', on), auto);
+      await last.app.close();
+      const seen = one.events().length;
+      const next = await launchApp({ again: one.dir, state: { tunnel: 'works', leftBlocked: true } });
+      const since = () => one.events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|wg\.connect)/.test(t));
+      await expect.poll(() => status(next.page), { timeout: 15000 }).toMatchObject({ connected: auto, blocking: auto });
+      expect(since()[0]).toBe(auto ? 'killswitch.enable' : 'killswitch.recover');
+      if (auto) expect(since()).not.toContain('killswitch.recover'); else expect(since()).not.toContain('wg.connect');
+      await next.app.close();
+    }
+  });
+
+  test('the kill switch without „start with Windows“: it says what happens after a shutdown', async ({ launchApp, mock }) => {
+    const { app, page } = await up(launchApp, mock);
+    const turn = (on) => page.evaluate((v) => window.gatecontrol.killSwitch.toggle(v), on);
+    await turn(true);
+    expect(await toasts(app)).not.toMatch(/herunter|shut down/);
+    await turn(false);
+    await page.evaluate(() => window.gatecontrol.config.set('app.startWithWindows', false));
+    await turn(true);
+    await expect.poll(() => toasts(app)).toMatch(/herunter|shut down/);
+  });
+
   test('set up at a server again while connected: the tunnel is built anew', async ({ launchApp, mock }) => {
     const { app, page, tunnels } = await up(launchApp, mock);
     await set(app, { wgSlowOff: 0 });
@@ -361,6 +409,19 @@ test.describe('connect and disconnect', () => {
     await expect(page.locator('#connect-btn')).toBeDisabled();
     await expect(page.locator('#side-conn-toggle')).toBeDisabled();
     expect(await clickTrayItem('^(Verbinden|Connect)$')).toBe(false);
+  });
+
+  test('a restart of the tunnel: the kill switch blocks all the time', async ({ launchApp, mock }) => {
+    const { page, events } = await up(launchApp, mock, { killSwitch: true });
+    for (const change of ['the same', 'a new configuration']) {
+      if (change !== 'the same') mock.newConfig();
+      const seen = events().length;
+      await page.evaluate(() => window.gatecontrol.tunnel.reconnect());
+      await expect.poll(() => status(page), { timeout: 15000 }).toMatchObject({ connected: true, blocking: true });
+      const since = events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|wg\.(dis)?connect)/.test(t));
+      expect(since, change).not.toContain('killswitch.disable');
+      expect(since.indexOf('killswitch.enable'), 'let through before the change').toBeLessThan(since.indexOf('wg.disconnect'));
+    }
   });
 
   test('a restart that fails goes on quietly; the kill switch blocks', async ({ launchApp, mock }) => {

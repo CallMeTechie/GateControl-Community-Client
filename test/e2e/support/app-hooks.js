@@ -118,7 +118,8 @@ function install({ app, env }) {
   }
 
   class FakeKillSwitch {
-    constructor() { this.enabled = false; this.queue = Promise.resolve(); state.killSwitch = this; }
+    // state.leftBlocked: the firewall still blocks, from before the PC was shut down
+    constructor() { this.enabled = state.leftBlocked === true; this.queue = Promise.resolve(); state.killSwitch = this; }
     // one order after the other, as the real one
     serial(fn) { const run = this.queue.then(fn); this.queue = run.catch(() => {}); return run; }
     enable() {
@@ -142,7 +143,7 @@ function install({ app, env }) {
         this.enabled = false;
       });
     }
-    async recoverStaleState() { record('killswitch.recover'); return 'none'; }
+    async recoverStaleState() { record('killswitch.recover'); const was = this.enabled; this.enabled = false; return was ? 'cleaned' : 'none'; }
     async isActive() { return this.enabled; }
   }
 
