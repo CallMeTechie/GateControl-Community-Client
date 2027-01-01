@@ -239,6 +239,76 @@ test.describe('connect and disconnect', () => {
     await stop(page);
   });
 
+  for (const state of ['connecting', 'reconnecting']) {
+    for (const where of ['#connect-btn', '#side-conn-toggle', 'tray']) {
+      test(`cancel while ${state} (${where}): off at once, nothing blocks, no more attempts`, async ({ launchApp, mock }) => {
+        const { app, page, events, clickTrayItem } = state === 'connecting' ? await ready(launchApp, mock, { killSwitch: true }) : await up(launchApp, mock, { killSwitch: true });
+        await page.locator('.nav-btn[data-page="status"]').click();
+        await set(app, { noHandshake: true, tunnel: state === 'connecting' ? 'works' : null });
+        if (state === 'connecting') await page.locator('#connect-btn').click();
+        else await app.evaluate(() => { const m = globalThis.__gcE2E.monitor; m.stop(); m.onDisconnect(); });
+        await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
+        await expect.poll(async () => (await status(page)).blocking).toBe(true);
+        if (where === 'tray') expect(await clickTrayItem('^(Abbrechen|Cancel)$')).toBe(true);
+        else await page.locator(where).click();
+        await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
+        await expect.poll(async () => { const s = await status(page); return [s.connected, s.blocking]; }).toEqual([false, false]);
+        const attempts = count(events, 'wg.connect');
+        await page.waitForTimeout(3000);
+        expect(count(events, 'wg.connect')).toBe(attempts);
+        expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error/i);
+      });
+    }
+  }
+
+  test('cancel where the policy prescribes the kill switch: off, and it goes on blocking; always on: no cancel', async ({ launchApp, mock }) => {
+    const { app, page, clickTrayItem } = await ready(launchApp, mock);
+    await page.locator('.nav-btn[data-page="status"]').click();
+    const policy = (more) => mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false, ...more }, `e2e00000000000${Object.keys(more).length + 20}`);
+    policy({});
+    await page.evaluate(() => window.gatecontrol.policy.refresh());
+    await set(app, { noHandshake: true });
+    await page.locator('#connect-btn').click();
+    await expect.poll(async () => (await status(page)).blocking).toBe(true);
+    await page.locator('#connect-btn').click();
+    await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/, { timeout: 3000 });
+    await page.waitForTimeout(1000);
+    expect(await status(page)).toMatchObject({ connected: false, blocking: true });
+
+    policy({ autoConnect: 'always_on' });
+    await page.evaluate(() => window.gatecontrol.policy.refresh());
+    await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/, { timeout: 10000 });
+    await expect(page.locator('#connect-btn')).toBeDisabled();
+    await expect(page.locator('#side-conn-toggle')).toBeDisabled();
+    expect(await clickTrayItem('^(Verbinden|Connect)$')).toBe(false);
+  });
+
+  test('a restart that fails goes on quietly; the kill switch blocks', async ({ launchApp, mock }) => {
+    const { app, page } = await up(launchApp, mock, { killSwitch: true });
+    await app.evaluate(() => { globalThis.__gcE2E.toasts.length = 0; });
+    await set(app, { tunnel: null });
+    page.evaluate(() => window.gatecontrol.tunnel.reconnect()).catch(() => {});
+    await expect.poll(() => status(page)).toMatchObject({ connected: false, blocking: true });
+    await page.waitForTimeout(1500);
+    await expect(page.locator('#connect-btn')).toHaveText(/Abbrechen|Cancel/);
+    expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error/i);
+    await set(app, { tunnel: 'works' });
+    await expect.poll(async () => (await status(page)).connected, { timeout: 15000 }).toBe(true);
+  });
+
+  test('„connect automatically“ turned off while it tries at the start: it stops, nothing blocks', async ({ launchApp, mock }) => {
+    const one = await ready(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const { page, events } = await launchApp({ again: one.dir, state: { tunnel: null } });
+    await expect.poll(async () => (await status(page)).blocking, { timeout: 15000 }).toBe(true);
+    await page.evaluate(() => window.gatecontrol.config.set('tunnel.autoConnect', false));
+    await expect.poll(async () => { const s = await status(page); return [s.connected, s.blocking]; }).toEqual([false, false]);
+    await expect(page.locator('#connect-btn')).toHaveText(/Verbinden|Connect/);
+    const attempts = count(events, 'wg.connect');
+    await page.waitForTimeout(6500);
+    expect(count(events, 'wg.connect')).toBe(attempts);
+  });
+
   test('at the start without a network: quiet, it goes on by itself, and the kill switch blocks all the time', async ({ launchApp, mock }) => {
     test.setTimeout(120000);
     const one = await ready(launchApp, mock, { killSwitch: true });
@@ -247,7 +317,7 @@ test.describe('connect and disconnect', () => {
     const before = count(events, 'wg.connect');
     await expect.poll(() => count(events, 'wg.connect'), { timeout: 20000 }).toBe(before + 1);
     const seen = new Set();
-    for (let i = 0; i < 40 && count(events, 'wg.connect') < before + 2; i++) { // through the first failure and the pause after it
+    for (let i = 0; i < 90 && count(events, 'wg.connect') < before + 2; i++) { // through the first failure and the pause after it
       const s = await status(page);
       seen.add(`${s.connected} ${s.blocking}`);
       await page.waitForTimeout(500);

@@ -33,7 +33,7 @@ describe('main.js DNS rules for device names', () => {
   });
 
   it('disconnect removes all own rules before the tunnel goes down', () => {
-    const down = from('async function takeTunnelDown()', 1000);
+    const down = from('async function takeTunnelDown(', 1000);
     assert.match(down, /\['names', \(\) => \(dnsRulesUsed \? system\.names\.clear\(\) : undefined\)\]/);
     assert.ok(down.indexOf('system.names.clear()') < down.indexOf('wgService.disconnect()'));
   });

@@ -37,6 +37,7 @@ const {
   shouldOpenPortal,
   recoverKillSwitch,
   createConnectionFlow,
+  createAutoConnect,
   inOrder,
   createTrayIcon,
   formatBytesShort,
@@ -67,7 +68,6 @@ const { installWindowGuard, guardIpc } = require('@gatecontrol/client-core');
 const { autostartTask, windowsPaths } = require('@gatecontrol/client-core');
 const { createAutostart } = require('./autostart');
 const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
-const { createAutoConnect } = require('./start-connect');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 // Schule (plugin gatecontrol-schule): WebUntis timetable (core services/school.js).
@@ -283,10 +283,10 @@ function updateTray(state) {
 		}] : []),
 		{ type: 'separator' },
 		{
-			label: state === 'connected' ? t('action.disconnect') : t('action.connect'),
+			label: state === 'connected' ? t('action.disconnect') : state === 'connecting' ? t('action.cancel') : t('action.connect'),
 			// Always-on policy: no manual disconnect
-			enabled: !(state === 'connected' && policyLocks().disconnect),
-			click: () => state === 'connected' ? disconnectTunnel() : connectTunnel(),
+			enabled: !(state !== 'disconnected' && policyLocks().disconnect),
+			click: () => state === 'disconnected' ? connectTunnel() : disconnectTunnel({ byPerson: true }),
 		},
 		...(dnsItems.length ? [{ type: 'separator' }, ...dnsItems] : []),
 		{ type: 'separator' },
@@ -424,14 +424,17 @@ const flow = createConnectionFlow({
 		enable: () => killSwitch.enable(),
 	},
 	// Erst wenn der Server geantwortet hat, steht das VPN: Der Adapter entsteht auch mit einer Konfiguration, die nicht mehr gilt.
-	verify: () => waitForHandshake(() => wgService.getStats(), { timeoutMs: 10000, intervalMs: 250 }),
+	// Wartet niemand davor, bekommt ein langsamer Server mehr Zeit.
+	verify: ({ auto }) => waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: 250 }),
 	reconnectDelay,
 });
 
 const connecting = { prepare: prepareConnect, connected: tunnelConnected, failed: connectFailed };
 const connectTunnel = () => { autoConnect.byHand(); return flow.connect(connecting); };
-/** Beim Start und bei „immer verbunden“: still, bis es klappt (start-connect.js). */
-const autoConnect = createAutoConnect({ flow, connect: () => flow.connect(connecting), log });
+/** Beim Start, bei „immer verbunden“ und nach einem gescheiterten Neustart: still, bis es klappt (Core auto-connect). */
+const autoConnect = createAutoConnect({ flow, handlers: connecting, wanted: () => store.get('tunnel.autoConnect', true) === true, log });
+// „Automatisch verbinden“ ausgeschaltet: Versuche, die nur deshalb laufen, enden
+store.onDidChange('tunnel.autoConnect', () => { if (autoConnect.wantsNoMore()) disconnectTunnel(); });
 
 async function prepareConnect(run) {
 	log.info('Tunnel-Verbindung wird aufgebaut...');
@@ -532,6 +535,8 @@ function connectFailed(err, { aborted }) {
 	if (flow.up) connectionMonitor.start();
 	if (!aborted && !flow.up && autoConnect.quiet) {
 		log.warn('Verbinden ohne Zutun fehlgeschlagen, es wird wiederholt:', err.message);
+		// Der PC ist offen, obwohl er gesperrt sein soll: Das wird gleich gesagt, einmal
+		if (err.code === 'kill_switch' && !killSwitch.enabled && autoConnect.tell()) notifyKillSwitch('ui.killswitch.onFailedOpen');
 		return; // das Fenster sagt weiter „verbinde“
 	}
 	updateTray(flow.up ? 'connected' : 'disconnected');
@@ -564,11 +569,18 @@ async function syncPeerDnsRules({ force = false } = {}) {
 	await system.names.update({ force });
 }
 
-const disconnectTunnel = () => flow.disconnect(takeTunnelDown).catch((err) => { connectFailed(err, { aborted: false }); });
-/** Trennen und neu verbinden; trennt inzwischen jemand, bleibt es dabei. */
-const restartTunnel = () => flow.restart(takeTunnelDown, connecting).catch((err) => { connectFailed(err, { aborted: false }); return false; });
+/**
+ * byPerson: im Fenster oder im Tray, nicht von der App selbst. Bricht die Person ein Verbinden ab, geht auch die Sperre auf,
+ * außer die Richtlinie schreibt den Kill-Switch vor.
+ */
+function disconnectTunnel({ byPerson = false } = {}) {
+	const keepBlock = byPerson && !flow.up && clientPolicy?.getPolicy().killSwitch === 'required';
+	return flow.disconnect(() => takeTunnelDown({ keepBlock }), { byPerson }).catch((err) => { connectFailed(err, { aborted: false }); });
+}
+/** Trennen und neu verbinden, notfalls mit weiteren Versuchen; trennt inzwischen jemand, bleibt es dabei. */
+const restartTunnel = () => autoConnect.restart(() => takeTunnelDown());
 
-async function takeTunnelDown() {
+async function takeTunnelDown({ keepBlock = false } = {}) {
 	log.info('Tunnel wird getrennt...');
 	const used = killSwitch.enabled || store.get('tunnel.killSwitch', false);
 	let ks = null;
@@ -578,7 +590,7 @@ async function takeTunnelDown() {
 		['monitor', () => connectionMonitor.stop()],
 		['names', () => (dnsRulesUsed ? system.names.clear() : undefined)],
 		['tunnel', () => wgService.disconnect()],
-		['kill switch', async () => { ks = await liftKillSwitch({ killSwitch, log }); }, 90000],
+		...(keepBlock ? [] : [['kill switch', async () => { ks = await liftKillSwitch({ killSwitch, log }); }, 90000]]),
 	], { log });
 
 	const stillUp = failed.includes('tunnel') && await wgService.isConnected().catch(() => false);
@@ -1196,7 +1208,7 @@ app.whenReady().then(async () => {
 		wgConfigFile: WG_CONFIG_FILE,
 		edition: 'community',
 		// an einem anderen Server eingerichtet: Ein Tunnel, der steht oder entsteht, gehört zum alten
-		onServerChanged: () => (flow.busy || flow.up ? restartTunnel() : undefined),
+		onServerChanged: () => (flow.busy || flow.up || autoConnect.active ? restartTunnel() : undefined),
 		// requireAdministrator: the Run key does not start elevated apps → Task Scheduler.
 		overrides: {
 			'tunnel:reconnect': () => restartTunnel(),

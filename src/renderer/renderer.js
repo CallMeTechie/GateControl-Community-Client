@@ -379,6 +379,7 @@ function updateUI() {
 	} else if (ui === 'connecting') {
 		el.statusLabel.textContent = status === 'reconnecting' ? t('status.reconnecting') : t('status.connecting');
 		el.heroSub.textContent = t('ui.hero.subConnecting');
+		btnText.textContent = t('action.cancel');
 	} else if (ui === 'error') {
 		el.statusLabel.textContent = t('ui.hero.error');
 		el.heroSub.textContent = t('ui.hero.subError');
@@ -409,11 +410,11 @@ function updateUI() {
 	el.sideToggle.classList.toggle('busy', ui === 'connecting');
 	el.sideToggle.setAttribute('aria-pressed', ui === 'on' ? 'true' : 'false');
 	// Always-on policy: no manual disconnect
-	const disconnectLocked = !!policyState.locks.disconnect && ui === 'on';
-	el.sideToggle.disabled = ui === 'connecting' || disconnectLocked;
+	const disconnectLocked = !!policyState.locks.disconnect && (ui === 'on' || ui === 'connecting');
+	el.sideToggle.disabled = disconnectLocked;
 	el.connectBtn.disabled = disconnectLocked;
 	el.connectBtn.title = disconnectLocked ? t('policy.disconnectLocked') : '';
-	el.sideToggle.title = disconnectLocked ? t('policy.disconnectLocked') : '';
+	el.sideToggle.title = disconnectLocked ? t('policy.disconnectLocked') : ui === 'connecting' ? t('action.cancel') : '';
 	updateSideSub();
 
 	// Stats
@@ -490,10 +491,10 @@ function renderOverviewHeader() {
 }
 
 // ── Connect Button ───────────────────────────────────────
+/** Verbinden, trennen; solange verbunden oder neu verbunden wird: abbrechen. */
 async function toggleConnection() {
-	if (state.status === 'connecting') return;
-
-	if (state.connected) {
+	const ui = uiState();
+	if (ui === 'on' || ui === 'connecting') {
 		if (policyState.locks.disconnect) return;
 		await tunnel.disconnect();
 	} else {
@@ -503,7 +504,7 @@ async function toggleConnection() {
 
 el.connectBtn.addEventListener('click', toggleConnection);
 el.sideToggle.addEventListener('click', toggleConnection);
-$('#services-connect-btn').addEventListener('click', toggleConnection);
+$('#services-connect-btn').addEventListener('click', () => { if (uiState() !== 'connecting') toggleConnection(); });
 
 // ── Portal Button ────────────────────────────────────────
 function togglePortalBtn() {

@@ -352,9 +352,9 @@ html[data-theme="light"] .gc .icon-moon { display: block; }
 .gc .hero-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .gc .connect-btn { min-width: 200px; }
 .gc .connect-btn .icon-retry { display: none; }
-.gc .hero[data-state="on"] .connect-btn { background: var(--panel2); color: var(--text); border-color: var(--line2); min-width: 0; }
-.gc .hero[data-state="on"] .connect-btn:hover { filter: none; border-color: var(--faint); }
-.gc .hero[data-state="connecting"] .connect-btn { display: none; }
+.gc .hero[data-state="on"] .connect-btn, .gc .hero[data-state="connecting"] .connect-btn { background: var(--panel2); color: var(--text); border-color: var(--line2); min-width: 0; }
+.gc .hero[data-state="on"] .connect-btn:hover, .gc .hero[data-state="connecting"] .connect-btn:hover { filter: none; border-color: var(--faint); }
+.gc .hero[data-state="connecting"] .connect-btn .icon-power { display: none; }
 .gc .hero[data-state="error"] .connect-btn { height: 38px; padding: 0 16px; font-size: 14px; border-radius: var(--r-ctl); min-width: 0; }
 .gc .hero[data-state="error"] .connect-btn .icon-power { display: none; }
 .gc .hero[data-state="error"] .connect-btn .icon-retry { display: block; }
