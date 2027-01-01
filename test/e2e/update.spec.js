@@ -81,10 +81,11 @@ test.describe('signed auto-update', () => {
 
   // The installer starts the app again (--updated): as it was, whatever the settings say about an ordinary start.
   for (const was of [
-    { connected: true, hidden: true, settings: { 'tunnel.autoConnect': false, 'app.startMinimized': false } },
-    { connected: false, hidden: false, settings: { 'tunnel.autoConnect': true, 'app.startMinimized': true } },
+    { what: 'connected', connected: true, back: true, hidden: true, settings: { 'tunnel.autoConnect': false, 'app.startMinimized': false } },
+    { what: 'disconnected by the person', connected: false, back: false, hidden: false, settings: { 'tunnel.autoConnect': true, 'app.startMinimized': true } },
+    { what: 'without a connection, blocked', connected: false, lost: true, back: true, hidden: true, settings: { 'tunnel.autoConnect': false, 'app.startMinimized': false } },
   ]) {
-    test(`after the update the app is back: VPN ${was.connected ? 'on' : 'off'}, window ${was.hidden ? 'hidden' : 'open'}`, async ({ launchApp, mock, offerUpdate }) => {
+    test(`after the update the app is back: ${was.what}, window ${was.hidden ? 'hidden' : 'open'}`, async ({ launchApp, mock, offerUpdate }) => {
       test.setTimeout(120000);
       offerUpdate('valid');
       const one = await launchApp({ state: { tunnel: 'works' } });
@@ -96,6 +97,12 @@ test.describe('signed auto-update', () => {
       }, [was.settings, was.connected]);
       const status = (page) => page.evaluate(() => window.gatecontrol.tunnel.getStatus());
       await expect.poll(async () => (await status(one.page)).connected).toBe(was.connected);
+      if (was.lost) {
+        await one.app.evaluate(() => { globalThis.__gcE2E.tunnel = null; });
+        await one.page.evaluate(() => { window.gatecontrol.tunnel.connect(); });
+        await expect.poll(async () => { const s = await status(one.page); return `${s.connected} ${s.blocking} ${s.status}`; }).toMatch(/^false true (error|disconnected|undefined)$/);
+        await one.page.waitForTimeout(1000);
+      }
       await one.runScheduledUpdateCheck();
       if (was.hidden) await one.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
       expect(await one.clickTrayItem(escapeRegExp(OFFERED_VERSION))).toBe(true);
@@ -105,14 +112,14 @@ test.describe('signed auto-update', () => {
       const two = await launchApp({ again: one.dir, state: { tunnel: 'works' }, args: ['--updated'], show: false });
       await two.page.waitForTimeout(6000); // connecting by itself starts after 2 s
       expect(await visible(two.app)).toBe(!was.hidden);
-      expect(await status(two.page)).toMatchObject({ connected: was.connected, blocking: was.connected });
+      expect(await status(two.page)).toMatchObject({ connected: was.back, blocking: was.back });
       await two.app.close();
 
       // once only: the next start is an ordinary one
       const three = await launchApp({ again: one.dir, state: { tunnel: 'works' }, args: ['--updated'], show: false });
       await three.page.waitForTimeout(6000);
       expect(await visible(three.app)).toBe(was.hidden);
-      expect((await status(three.page)).connected).toBe(!was.connected);
+      expect((await status(three.page)).connected).toBe(was.settings['tunnel.autoConnect']);
     });
   }
 
