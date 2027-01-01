@@ -217,7 +217,7 @@ test.describe('vault: API keys', () => {
     const pv = other._state.vaults.find((x) => x.kind === 'personal');
     const id = vc.newId();
     const warp = rnd(24);
-    const blob = vc.encryptItemBytes(other._keysOf(pv).get(pv.keyRev), { vaultId: pv.id, itemId: id, rev: 1 },
+    const blob = vc.encryptItemBytes(other._keysOf(pv).get(pv.keyRev)[0], { vaultId: pv.id, itemId: id, rev: 1 },
       new Uint8Array(Buffer.from(JSON.stringify({ v: 1, type: 'spaceship', title: 'Zukünftiger Eintrag', notes: 'Notiz bleibt lesbar', fields: { warp } }))));
     other._setState(vu.queueSave(other._state, { id, vaultId: pv.id, blob, keyRev: pv.keyRev, baseRev: 0 }));
     await other.sync();

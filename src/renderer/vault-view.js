@@ -302,6 +302,8 @@
 			if (first) first.focus();
 		}
 
+		const KV = root.GCVaultKeyView;
+		let keyView = null;
 		let dlg = null;
 		/** A modal dialog: { title, sub?, body: [nodes], actions: [{ label, cls, run, id? }] } → { close, el, buttons }. */
 		function dialog({ title, sub, body, actions, onClose }) {
@@ -1152,6 +1154,12 @@
 					btn('btn-ghost btn-sm', t('vault.notice.dismiss'), () => call(api.clearNotices).then(refreshStatus)),
 				]));
 			}
+			// a vault's new key this PC cannot place, or a key change whose members are still to be compared
+			if (KV && !keyView) keyView = KV.create({ t, host: rootEl, open: dialog, errorText: (r) => VS.errorText(r, t) });
+			for (const v of keyView ? S.vaults : []) {
+				const b = keyView.bar(v, names().get(v.id), () => keyDialog(v));
+				if (b) refs.banners.appendChild(b);
+			}
 			// API keys due (after the unlock, on this device only), notes that seem to hold API keys
 			const due = VS.expiryBanner(t, S.entries, now());
 			if (due) {
@@ -1170,6 +1178,17 @@
 			}
 			if (S.unreadable > 0) refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-info', role: 'status' }, [icon('alert', 16), el('span', { text: VS.plural(t, 'vault.unreadable', S.unreadable) })]));
 			if (S.listErr) refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status' }, [icon('cloudOff', 16), el('span', { text: VS.errorText(S.listErr, t) }), btn('btn-ghost btn-sm', t('vault.retry'), () => loadData())]));
+		}
+
+		/** "Prüfen" / "Vergleichen" / "Ansehen" of a vault's bar (vault-key-view.js). */
+		async function keyDialog(v) {
+			const name = names().get(v.id);
+			const c = await call(api.keyCheck, v.id);
+			if (!c.ok) { fail(c); return; }
+			const done = () => loadData();
+			if (c.check === 'key') keyView.question({ name, check: c, waits: true, confirm: (x) => call(api.confirmKeys, v.id, x), done });
+			else if (c.check === 'members') keyView.members({ name, members: c.members, confirm: (members) => call(api.confirmKeys, v.id, { members }), done });
+			else done();
 		}
 
 		function renderChips() {
@@ -3061,7 +3080,7 @@
 					{ id: 'add', label: t('vault.share.add'), cls: 'btn-pri', run: async () => {
 						if (!st.person || !st.compared) return;
 						d.buttons.add.disabled = true;
-						const r = await call(api.addMember, v.id, st.person.id, st.role);
+						const r = await call(api.addMember, v.id, st.person.id, st.role, st.person.safetyNumber);
 						if (!r.ok) { err.textContent = VS.errorText(r, t); paint(); return; }
 						closeDialog();
 					} },
@@ -3197,7 +3216,7 @@
 					{ id: 'add', label: t('vault.share.add'), cls: 'btn-pri', run: async () => {
 						if (!st.person || !st.compared) return;
 						d.buttons.add.disabled = true;
-						const r = await call(api.emergencyAdd, st.person.id, st.wait);
+						const r = await call(api.emergencyAdd, st.person.id, st.wait, st.person.safetyNumber);
 						if (!r.ok) { err.textContent = VS.errorText(r, t); paint(); return; }
 						closeDialog();
 						loadEmergency();
