@@ -1,0 +1,56 @@
+'use strict';
+
+/**
+ * GateControl – the kill switch: what the person wants (the setting tunnel.killSwitch) and what is so (killSwitch.enabled: the
+ * firewall blocks now). Two different things: disconnecting, reconnecting, an update or quitting lift the block for a while
+ * and never change the setting.
+ *
+ *   switchKillSwitch({ enabled, … })   the person turns it on or off → { failed, wanted, blocking, notice }
+ *     off did not work completely: the setting follows what is so — still blocking: on, open: off
+ *     on did not work: still „on“ when it blocks all the same; else as `keepWish` says
+ *   liftKillSwitch({ … })              the app lifts the block for a while → { failed, blocking, notice }; the setting stays
+ *
+ * `notice`: the key of the text that says after an error whether the internet is blocked now, or null.
+ */
+
+const KEY = 'tunnel.killSwitch';
+
+const notice = (wantedOn, blocking) => `ui.killswitch.${wantedOn ? 'onFailed' : 'offFailed'}${blocking ? 'Blocking' : 'Open'}`;
+
+/**
+ * @param {object} o
+ * @param {boolean} o.enabled
+ * @param {object} o.killSwitch - { enabled, enable(), disable() }
+ * @param {object} o.store
+ * @param {object} o.log
+ * @param {() => Promise<void>} [o.enable] - how it is turned on; null: not now, only the setting (no tunnel yet)
+ * @param {boolean} [o.keepWish=false] - turned on, it did not work and nothing is blocked: the setting is on all the same (the
+ *   next connect tries again)
+ */
+async function switchKillSwitch({ enabled, killSwitch, store, log, enable = () => killSwitch.enable(), keepWish = false }) {
+  let failed = false;
+  try {
+    if (!enabled) await killSwitch.disable();
+    else if (enable) await enable();
+  } catch (err) {
+    failed = true;
+    log.error(`Kill-switch could not be turned ${enabled ? 'on' : 'off'}:`, err.message);
+  }
+  const blocking = killSwitch.enabled === true;
+  store.set(KEY, failed ? blocking || (enabled && (keepWish || store.get(KEY, false) === true)) : enabled);
+  return { failed, wanted: store.get(KEY, false) === true, blocking, notice: failed ? notice(enabled, blocking) : null };
+}
+
+async function liftKillSwitch({ killSwitch, log }) {
+  let failed = false;
+  try {
+    await killSwitch.disable();
+  } catch (err) {
+    failed = true;
+    log.error('Kill-switch could not be lifted:', err.message);
+  }
+  const blocking = killSwitch.enabled === true;
+  return { failed, blocking, notice: failed ? notice(false, blocking) : null };
+}
+
+module.exports = { switchKillSwitch, liftKillSwitch };

@@ -202,6 +202,12 @@ Erstellt Windows-Firewall-Regeln (Whitelist-Ansatz):
 
 Alle Regeln tragen den Prefix `GateControl_Community_KS_` (der Pro Client nutzt `GateControl_Pro_KS_`) und werden beim Deaktivieren oder Deinstallieren vollständig entfernt; Regeln des jeweils anderen Clients bleiben unangetastet. Altregeln mit dem früheren gemeinsamen Prefix `GateControl_KS_` werden nur entfernt, wenn der Pro Client weder installiert ist noch läuft.
 
+**Einstellung und Wirkung sind zweierlei.** Die Einstellung sagt, was die Person will. Ob die Firewall gerade sperrt, steht in der Statusleiste. Beim Trennen, Neuverbinden, Aktualisieren und Beenden hebt die App die Sperre auf, die Einstellung bleibt. Gelingt das Aus- oder Einschalten nicht ganz, sagt eine Mitteilung, ob noch gesperrt wird.
+
+**Pro und Community gleichzeitig:** Beide Apps nutzen dieselbe Grundeinstellung der Windows-Firewall. Schaltet die eine ihren Kill-Switch aus, sperrt auch der andere nicht mehr, bis er erneut eingeschaltet wird.
+
+**Eigene Sperre für ausgehende Verbindungen:** Wer sie in der Windows-Firewall selbst eingerichtet hat, bekommt sie nach dem Ausschalten zurück. Ausnahme: Sind beim Einschalten noch Kill-Switch-Regeln der anderen App da, hält GateControl die Sperre für deren Rest und lässt ausgehende Verbindungen danach zu.
+
 ## Konfiguration
 
 ### Speicherorte
