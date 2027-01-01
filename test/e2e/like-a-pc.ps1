@@ -41,10 +41,13 @@ Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' A
 Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 3
 if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'the old desktop came back' }
-$desktop = Person 'explorer.exe' ''
-Start-Sleep 8
 Add-Type -Namespace Gc -Name Shell -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);'
-$shell = 0
-[void][Gc.Shell]::GetWindowThreadProcessId([Gc.Shell]::GetShellWindow(), [ref]$shell)
-Write-Host "started $($desktop.Id); the desktop is of $shell"
-if ($shell -ne $desktop.Id) { throw 'the desktop is not of the person' }
+function DesktopOf { $p = 0; [void][Gc.Shell]::GetWindowThreadProcessId([Gc.Shell]::GetShellWindow(), [ref]$p); $p }
+foreach ($try in 1..3) {
+  $desktop = Person "$env:SystemRoot\explorer.exe" ''
+  foreach ($i in 1..20) { Start-Sleep 2; if (DesktopOf) { break } }
+  $all = (Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object Id) -join ', '
+  Write-Host "try ${try}: started $($desktop.Id) (ended: $($desktop.HasExited)), explorer: $all, the desktop is of $(DesktopOf)"
+  if (DesktopOf) { break }
+}
+if ((DesktopOf) -ne $desktop.Id) { throw 'the desktop is not of the person' }
