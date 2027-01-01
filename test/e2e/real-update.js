@@ -45,7 +45,7 @@ function keys() {
 // ── Windows ──
 const DIR = path.join(process.env.ProgramFiles || 'C:\\Program Files', pkg.build.productName);
 const EXE = path.join(DIR, `${pkg.build.productName}.exe`);
-const ps = (script, env = {}) => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', env: { ...process.env, ...env } }).trim();
+const ps = (script, env = {}) => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', timeout: 60000, env: { ...process.env, ...env } }).trim();
 const list = (script, env) => { const t = ps(`ConvertTo-Json -Compress -Depth 3 @(${script})`, env); return t ? JSON.parse(t) : []; };
 const version = () => { if (!fs.existsSync(EXE)) return null; try { return ps('(Get-Item -LiteralPath $env:GC_FILE).VersionInfo.ProductVersion', { GC_FILE: EXE }).split('.').slice(0, 3).join('.'); } catch { return null; } };
 /** Processes of the installed app; main: not the ones Chromium starts itself. */
@@ -85,7 +85,7 @@ async function endApp() {
 }
 
 /** As a double click of the person: with the rights of a normal user, which Windows raises (like-a-pc.ps1). */
-const asPerson = (file, args = '') => execFileSync('pwsh', ['-NoProfile', '-File', path.join(__dirname, 'as-person.ps1')], { env: { ...process.env, GC_FILE: file, GC_ARGS: args } });
+const asPerson = (file, args = '') => execFileSync('pwsh', ['-NoProfile', '-File', path.join(__dirname, 'as-person.ps1')], { timeout: 60000, env: { ...process.env, GC_FILE: file, GC_ARGS: args } });
 
 // ── The app, with its window ──
 const PORT = 9333;
@@ -215,7 +215,18 @@ function report() {
   show('events', () => ps("Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Where-Object { $_.Id -in 1000,1001 } | Select-Object -First 4 | ForEach-Object { $_.Message }"));
 }
 
+/** Says what there is to see, then the end – before the job is stopped from outside, which would say nothing. */
+const LIMIT_MS = 12 * 60000;
+function ended(err) {
+  console.error(err);
+  report();
+  process.exit(1);
+}
+
 const what = process.argv[2];
 if (what === 'keys') keys();
-else if (what === 'run') run().then(() => process.exit(0), (err) => { console.error(err); report(); process.exit(1); });
+else if (what === 'run') {
+  setTimeout(() => ended(new Error(`FAILED: not done after ${LIMIT_MS / 60000} minutes`)), LIMIT_MS);
+  run().then(() => process.exit(0), ended);
+}
 else { console.error('keys | run'); process.exit(2); }
