@@ -282,7 +282,9 @@
       "helloInvalid": "Der Windows-Hello-Schlüssel gilt nicht mehr (z. B. weil Windows Hello neu eingerichtet wurde). Windows Hello ist jetzt aus – entsperre mit deinem Hauptpasswort.",
       "helloUnavailable": "Windows Hello ist gerade nicht verfügbar. Entsperre mit deinem Hauptpasswort.",
       "helloOff": "Windows Hello ist nicht eingeschaltet.",
-      "helloOn": "„Angemeldet bleiben“ geht nicht zusammen mit Windows Hello."
+      "helloOn": "„Angemeldet bleiben“ geht nicht zusammen mit Windows Hello.",
+      "safety": "Die Sicherheitsnummer hat sich inzwischen geändert. Schließe das Fenster und vergleiche sie noch einmal.",
+      "keyCheck": "Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst."
     },
     "notice": {
       "conflict": "Auf zwei Geräten gleichzeitig geändert – beide Fassungen bleiben erhalten (die Kopie ist als „Konflikt“ markiert).",
@@ -1217,6 +1219,52 @@
         "other": "{{ count }} Einträge konnten nicht geändert werden."
       },
       "vaultCount": "„{{ vault }}“ {{ count }}"
+    }
+  },
+  "vaultKey": {
+    "close": "Schließen",
+    "cancel": "Abbrechen",
+    "later": "Später",
+    "bar": {
+      "key": "Der Tresor „{{ name }}“ hat einen neuen Schlüssel. Bitte kurz prüfen.",
+      "check": "Prüfen",
+      "denied": "Der Tresor „{{ name }}“ hat einen Schlüssel, den niemand von euch gewechselt hat. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.",
+      "show": "Ansehen",
+      "members": "Der Tresor „{{ name }}“ braucht einen neuen Schlüssel. Vergleiche vorher die Sicherheitsnummern.",
+      "compare": "Vergleichen"
+    },
+    "question": {
+      "title": "Neuer Schlüssel für „{{ name }}“",
+      "sub": "Diese App kann nicht erkennen, von wem er stammt. Das kommt vor, wenn jemand noch eine ältere App nutzt.",
+      "askTitle": "Frag alle im Tresor, wer es war",
+      "askText": "Frag persönlich oder am Telefon, nicht über GateControl. Bis du zustimmst, bleibt alles Bisherige lesbar. Deine Änderungen warten auf diesem PC.",
+      "askTextFiles": "Frag persönlich oder am Telefon, nicht über GateControl. Bis du zustimmst, bleibt alles Bisherige lesbar. Neues kannst du auf diesem PC so lange nicht speichern.",
+      "sure": "Ich habe nachgefragt und weiß, wer den Schlüssel gewechselt hat",
+      "nobody": "Niemand war es",
+      "ok": "Schlüssel übernehmen"
+    },
+    "members": {
+      "title": "Schlüssel von „{{ name }}“ wechseln",
+      "sub": "Jemand hat den Tresor verlassen. Den neuen Schlüssel bekommen nur diese Personen.",
+      "numberOf": "Sicherheitsnummer von {{ name }}",
+      "same": "Stimmt mit der Nummer auf dem Gerät von {{ name }} überein",
+      "hint": "Die Nummer steht auf dem anderen Gerät unter Vault › Einstellungen. Das fragt die App je Person nur einmal.",
+      "ok": "Schlüssel wechseln"
+    },
+    "devices": {
+      "title": "Neuen Schlüssel erzeugen",
+      "sub": "Neue Dateien im Tresor „{{ name }}“ bekommen ihn. Diese Geräte hast du hier noch nicht bestätigt.",
+      "subNone": "Neue Dateien im Tresor „{{ name }}“ bekommen ihn.",
+      "unnamed": "Gerät ohne Namen",
+      "same": "Die Nummern auf beiden Geräten sind gleich",
+      "recovery": "Wiederherstellungsschlüssel",
+      "recoveryHint": "Einmal eingeben, damit er weiter gilt. Nicht mehr da?",
+      "fresh": "Neuen Wiederherstellungsschlüssel erzeugen",
+      "freshHint": "Du bekommst gleich einen neuen Wiederherstellungsschlüssel. Der bisherige gilt dann nicht mehr.",
+      "keep": "Doch den bisherigen eingeben",
+      "ok": "Erzeugen",
+      "subNotes": "Neue Notizen in „{{ name }}“ bekommen ihn. Diese Geräte hast du hier noch nicht bestätigt.",
+      "subNotesNone": "Neue Notizen in „{{ name }}“ bekommen ihn."
     }
   }
 }

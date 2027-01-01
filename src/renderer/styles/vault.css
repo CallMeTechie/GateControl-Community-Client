@@ -47,6 +47,16 @@
 .vt-banner > span { flex-grow: 1; }
 .vt-banner-warn { background: var(--warn-bg); color: var(--warn); }
 .vt-banner-info { background: var(--info-bg); color: var(--info); }
+.vt-banner-err { background: var(--err-bg); color: var(--err); }
+/* a vault's new key (vault-key-view.js; also over Drive and Notizen) */
+.vk-bar > svg, .vk-bar > .btn { flex-shrink: 0; }
+.vk-scrim { z-index: 60; }
+.vk-left { margin-right: auto; }
+.vk-rk { font-family: var(--font-mono); }
+.vk-rk[hidden] { display: none; }
+.vk-hint { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
+.vk-link { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--info); cursor: pointer; }
+.vk-link:hover { text-decoration: underline; }
 
 /* Filter chips (vaults) */
 .vt-chips { flex-wrap: wrap; }

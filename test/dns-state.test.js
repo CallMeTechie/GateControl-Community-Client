@@ -124,6 +124,7 @@ describe('the card', () => {
     assert.equal(v.pause, null);
     assert.deepEqual(v.banner, { tone: 'info', icon: 'lock', title: 'dnsProtect.banner.notAllowedTitle', text: 'dnsProtect.banner.profile' });
     assert.equal(DS.cardView(snap(data({ may: { ...MAY, pause: false, reason: 'admins_only' } })), ctx(), t).banner.text, 'dnsProtect.banner.admins_only');
+    // a child may not suspend the whole protection (DNS-Schutz 1.3.0)
     assert.equal(DS.cardView(snap(data({ may: { ...MAY, pause: false, reason: 'children' } })), ctx(), t).banner.text, 'dnsProtect.banner.children');
     // no reason the card explains: the state only
     const plain = DS.cardView(snap(data({ may: { ...MAY, pause: false, reason: null } })), ctx(), t);
@@ -352,6 +353,7 @@ describe('the page and main', () => {
       assert.equal(typeof get(en, k), 'string', `${k} missing in core en.json`);
     }
     const flat = (o, p, out = []) => { for (const [k, v] of Object.entries(o)) { if (v && typeof v === 'object') flat(v, `${p}.${k}`, out); else out.push(`${p}.${k}`); } return out; };
-    assert.deepEqual(flat(de.dnsProtect, 'dnsProtect').filter((k) => !keys.has(k)), []);
+    // the core has the texts of „Diese Seite erlauben“ (dnsProtect.pages.*) already; the view that uses them comes with its own change
+    assert.deepEqual(flat(de.dnsProtect, 'dnsProtect').filter((k) => !keys.has(k) && !k.startsWith('dnsProtect.pages.')), []);
   });
 });
