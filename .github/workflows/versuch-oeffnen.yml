@@ -1,0 +1,57 @@
+name: Versuch (Start von Dateien)
+on:
+  push:
+    branches: [versuch/start-von-dateien]
+permissions:
+  contents: read
+jobs:
+  versuch:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Electron
+        shell: bash
+        run: |
+          V=$(node -p "require('./package.json').devDependencies.electron")
+          mkdir "$RUNNER_TEMP/e" && cd "$RUNNER_TEMP/e" && npm init -y > /dev/null && npm i --no-audit --no-fund "electron@$V"
+      - name: The type and the protocol
+        shell: pwsh
+        run: |
+          $d = 'C:\Users\Public\gcprobe'; New-Item -ItemType Directory $d | Out-Null
+          Set-Content "$d\probe.ps1" -Encoding utf8 -Value @'
+          param($target)
+          $g = whoami /groups
+          $label = (($g | Select-String 'Mandatory Label') -split '\s{2,}')[0]
+          $me = Get-CimInstance Win32_Process -Filter "ProcessId=$PID"
+          $up = Get-CimInstance Win32_Process -Filter "ProcessId=$($me.ParentProcessId)"
+          "$target => $label, started by $($up.Name)" | Add-Content 'C:\Users\Public\gcprobe\out.txt' -Encoding utf8
+          '@
+          $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\Users\Public\gcprobe\probe.ps1 "%1"'
+          foreach ($k in '.gcprobe', 'gcprobefile\shell\open\command', 'gcprobe\shell\open\command') { New-Item -Force "HKLM:\SOFTWARE\Classes\$k" | Out-Null }
+          Set-ItemProperty 'HKLM:\SOFTWARE\Classes\.gcprobe' '(default)' 'gcprobefile'
+          Set-ItemProperty 'HKLM:\SOFTWARE\Classes\gcprobefile\shell\open\command' '(default)' $cmd
+          Set-ItemProperty 'HKLM:\SOFTWARE\Classes\gcprobe' 'URL Protocol' ''
+          Set-ItemProperty 'HKLM:\SOFTWARE\Classes\gcprobe\shell\open\command' '(default)' $cmd
+      - name: An ordinary PC
+        shell: pwsh
+        run: ./test/e2e/like-a-pc.ps1
+      - name: Measure
+        shell: pwsh
+        env:
+          GC_PROBE: C:\Users\Public\gcprobe
+        run: |
+          whoami /groups | Select-String 'Mandatory Label'
+          & "$env:RUNNER_TEMP\e\node_modules\.bin\electron.cmd" --no-sandbox --disable-gpu versuch | Out-Host
+          '--- result'
+          Get-Content "$env:GC_PROBE\out.txt"
+          '--- programs'
+          Add-Type -Namespace Gc -Name T -MemberDefinition @'
+          [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int p);
+          [DllImport("advapi32.dll")] public static extern bool OpenProcessToken(IntPtr h, uint a, out IntPtr t);
+          [DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr t, int c, out int v, int l, out int r);
+          '@
+          Get-Process notepad, msedge, firefox, chrome, explorer -ErrorAction SilentlyContinue | ForEach-Object { $t = [IntPtr]::Zero; $v = -1; $r = 0; $h = [Gc.T]::OpenProcess(0x1000, $false, $_.Id); [void][Gc.T]::OpenProcessToken($h, 8, [ref]$t); [void][Gc.T]::GetTokenInformation($t, 20, [ref]$v, 4, [ref]$r); "$($_.Name) $($_.Id) elevated=$v" }
