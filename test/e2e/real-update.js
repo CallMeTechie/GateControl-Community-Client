@@ -90,10 +90,25 @@ async function endApp() {
 /** As a double click of the person: with the rights of a normal user, which Windows raises (like-a-pc.ps1). */
 const asPerson = (file, args = '') => execFileSync('pwsh', ['-NoProfile', '-File', path.join(__dirname, 'as-person.ps1')], { timeout: 60000, env: { ...process.env, GC_FILE: file, GC_ARGS: args } });
 
+// ── The Explorer, whose desktop this is: through it the installer starts the app ──
+const WER = "Get-WinEvent -FilterHashtable @{ LogName='Application'; Id=1000; StartTime=(Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'explorer\\.exe' } | Select-Object -First 1 | ForEach-Object { '{0:HH:mm:ss} {1}' -f $_.TimeCreated, (($_.Message -split '\\r?\\n')[0..2] -join ', ') }";
+const desktopOf = () => Number(ps(`
+  Add-Type -Namespace Gc -Name Desk -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);'
+  $p = 0; [void][Gc.Desk]::GetWindowThreadProcessId([Gc.Desk]::GetShellWindow(), [ref]$p); $p`));
+/** Nobody starts it again here when it has ended (like-a-pc.ps1): said, and started as at a sign-in. */
+async function needDesktop() {
+  if (desktopOf()) return;
+  say(`the Explorer has ended by itself: ${ps(WER) || 'nothing in the log of Windows'} – started again`);
+  asPerson(path.join(process.env.SystemRoot, 'explorer.exe'));
+  await until('the desktop is there again', desktopOf, 60000);
+  await sleep(3000);
+}
+
 // ── The app, with its window ──
 const PORT = 9333;
 async function open() {
   const { chromium } = require('@playwright/test');
+  await needDesktop();
   asPerson(EXE, `--remote-debugging-port=${PORT}`);
   const browser = await until('the window can be reached', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60000);
   const page = await until('the page of the app is there', async () => {
@@ -190,6 +205,20 @@ async function run() {
     await window.gatecontrol.tunnel.disconnect();
   });
   must(visible(), `${A} shows its window, its VPN is off`);
+  // the packed app opens something: a process of its own asks the desktop (core utils/desktop-open.js)
+  await needDesktop();
+  const took = await until('a page of the Windows settings opens from the app', () => second.page.evaluate(async () => {
+    const start = performance.now();
+    return await window.gatecontrol.shell.openExternal('ms-settings:notifications') === true && performance.now() - start;
+  }), 90000);
+  const again = [];
+  for (let n = 0; n < 3; n++) again.push(await second.page.evaluate(async () => { const s = performance.now(); await window.gatecontrol.shell.openExternal('ms-settings:notifications'); return performance.now() - s; }));
+  must(Math.max(took, ...again) < 5000, `a page of the Windows settings opens from the app, in ${[took, ...again].map(Math.round).join(', ')} ms`);
+  await until('the process for it has ended', () => processes().every((p) => !/node\.mojom\.NodeService/.test(p.line)), 15000);
+  for (const f of ['', 'resources', path.join('resources', 'app.asar')]) {
+    const sddl = ps('(Get-Acl -LiteralPath $env:GC_FILE).Sddl', { GC_FILE: path.join(path.dirname(EXE), f) });
+    must(!/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(sddl), `nobody else can change ${f || 'the folder of the app'}`);
+  }
   const manifest = fs.readFileSync(path.join(ROOT, 'dist-b', 'update-manifest.json'), 'utf8');
   const signature = fs.readFileSync(path.join(ROOT, 'dist-b', 'update-manifest.json.sig'), 'utf8').trim();
   const offer = JSON.parse(manifest);
@@ -204,6 +233,7 @@ async function run() {
   must(/^O:(BA|SY)/.test(rights) && /D:P/.test(rights) && !/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(rights), `only administrators can change it: ${rights}`);
   pids = mains().map(idOf);
   must(pids.length === 1, `${A} runs`);
+  await needDesktop();
   await updateInstallButton(second.page).click();
   say('„Installieren“ was clicked');
   await until(`${A} has ended by itself`, () => mains().every((p) => !pids.includes(idOf(p))), 60000);
@@ -218,6 +248,7 @@ async function run() {
   await endApp();
 
   // ── 3. by hand: the last page stays ──
+  await needDesktop();
   asPerson(installerOf('dist-b'));
   await arrived(B, [], { page: true });
   must(!visible(), 'an ordinary start: in the background, as the settings say');
@@ -225,12 +256,21 @@ async function run() {
 
   // ── 4. an update, and Windows does not let the app start: as if somebody says no to its question ──
   const refuse = (on) => ps("Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' ValidateAdminCodeSignatures $env:GC_ON -Type DWord", { GC_ON: on ? '1' : '0' });
-  asPerson(installerOf('dist-b'), '--updated');
-  await until('the installer runs', () => installers().length > 0, 30000);
-  refuse(true); // no rights for programs that are not signed for Windows: the app is one of them
-  const button = await until('the installer shows its last page', () => { const t = installerButton(); return t && /finish|fertig/i.test(t) && t; }, 180000);
-  must(mains().length === 0, `the app was not started, „${button}“ is there again`);
-  refuse(false);
+  for (let n = 1; ; n++) {
+    await needDesktop();
+    asPerson(installerOf('dist-b'), '--updated');
+    await until('the installer runs', () => installers().length > 0, 30000);
+    refuse(true); // no rights for programs that are not signed for Windows: the app is one of them
+    const seen = await until('the installer shows its last page', () => { const t = installerButton(); return mains().length ? { runs: true } : t && /finish|fertig/i.test(t) && { button: t }; }, 180000);
+    refuse(false);
+    if (seen.button) { must(mains().length === 0, `the app was not started, „${seen.button}“ is there again`); break; }
+    // Without an Explorer the installer starts the app itself, with its own rights (StdUtils, „fallback“): Windows asks nobody
+    // then. That is as it should be, but not what is looked at here.
+    if (desktopOf() || n === 3) throw new Error(`FAILED: the app was started although Windows refuses it (the Explorer ${desktopOf() ? 'runs' : 'has ended'}, try ${n})`);
+    say('the Explorer ended meanwhile, the installer started the app itself: once more');
+    await until('no installer is left', () => installers().length === 0, 60000);
+    await endApp();
+  }
   await arrived(B, [], { page: true, updated: true });
   await endApp();
   await mock.close();
@@ -251,7 +291,7 @@ function report() {
   show('processes', () => JSON.stringify(processes(), null, 1));
   show('installers', () => JSON.stringify(installers()));
   show('main.log', () => log().split('\n').slice(-60).join('\n'));
-  show('events', () => ps("Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Where-Object { $_.Id -in 1000,1001 } | Select-Object -First 4 | ForEach-Object { $_.Message }"));
+  show('events', () => ps("Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Where-Object { $_.Id -in 1000,1001 } | Select-Object -First 4 | ForEach-Object { '{0:HH:mm:ss} {1}' -f $_.TimeCreated, $_.Message }"));
 }
 
 /** Says what there is to see, then the end – before the job is stopped from outside, which would say nothing. */

@@ -62,8 +62,9 @@ const {
   MessengerService,
   ChatNotifier,
 } = require('@gatecontrol/client-core');
-// „Anzeigen“ (GateDrop, log export) through explorer.exe: the elevated app's own showItemInFolder can do nothing.
+// Files, folders and links open through the desktop of the person (core utils/reveal.js).
 const { explorerShell } = require('@gatecontrol/client-core');
+const { openedDir } = require('@gatecontrol/client-core/src/utils/admin-dir');
 // Window guard for every webContents (core utils/window-guard).
 const { installWindowGuard, guardIpc } = require('@gatecontrol/client-core');
 // Autostart: Task Scheduler task from a task XML (core utils/autostart-task).
@@ -110,9 +111,17 @@ if (!gotLock) {
 	process.exit(0);
 }
 
-// Electron's shell with showItemInFolder() through explorer.exe (core utils/reveal.js), for every service and IPC
+// Electron's shell; files, folders and links through the desktop of the person (core utils/reveal.js), for every service and IPC
 // handler; e2e runs keep the test hooks' own.
-const shell = explorerShell(electronShell, { platform: e2e ? 'e2e' : process.platform, log: { warn: (...a) => log.warn(...a) } });
+const shell = explorerShell(electronShell, {
+	platform: e2e ? 'e2e' : process.platform,
+	log: { warn: (...a) => log.warn(...a) },
+	onError: (err) => showNotification(t('ui.open.title'), t(err.code === 'no_desktop' || err.code === 'timeout' ? 'ui.open.desktop' : 'ui.open.failed'), { collapseKey: 'open', force: true }),
+});
+// Geöffnete Kopien: im Ordner für temporäre Dateien. Läuft die App unter einem anderen Windows-Konto, in einem Ordner, den
+// nur die angemeldete Person lesen kann; der Deinstaller räumt ihn weg (scripts/installer.nsh GC_OPENED_DIR).
+let openedBase = null;
+const openedDirOf = () => (openedBase = openedBase || openedDir('GateControl Community Dateien', app.getPath('temp'), { log }));
 
 // ── Fenster-Schutz ───────────────────────────────────────────
 // Every window (main window, Vault quick search, …): only the app's own
@@ -1306,6 +1315,7 @@ app.whenReady().then(async () => {
 	// IPC Handler registrieren (from core)
 	const ipcCtx = {
 		shell,
+		openedDir: openedDirOf,
 		app,
 		dialog,
 		getMainWindow: () => mainWindow,

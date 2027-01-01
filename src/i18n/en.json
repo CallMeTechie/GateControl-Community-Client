@@ -3,6 +3,11 @@
     "update": {
       "confirm": "Then confirm the question of Windows, otherwise GateControl does not start again."
     },
+    "open": {
+      "title": "Opening did not work",
+      "failed": "Windows did not open it. Try again.",
+      "desktop": "The Windows desktop does not answer yet, for example shortly after signing in. Wait a moment, then try again."
+    },
     "start": {
       "failed": "GateControl could not start",
       "again": "Start GateControl again. If the error comes back, ask your administrator for help.",

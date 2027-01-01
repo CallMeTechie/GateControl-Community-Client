@@ -324,12 +324,16 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
 
   it('removes the folders for updates the app made, only on a real uninstall', () => {
     const body = macroBody('customUnInstall');
-    const at = body.indexOf('!insertmacro GC_REMOVE_UPDATE_FOLDERS');
+    const calls = [...body.matchAll(/!insertmacro GC_REMOVE_OWN_FOLDERS "\$\{(\w+)\}" "([^"]*)"/g)];
+    assert.deepEqual(calls.map((c) => defines[c[1]]), ['GateControl Community Update', 'GateControl Community Dateien']);
+    assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8').includes("openedDir('GateControl Community Dateien'"));
+    const at = calls[0].index;
     const start = body.indexOf('${IfNot} ${isUpdated}');
     assert.ok(start >= 0 && at > start && at < body.lastIndexOf('${EndIf}'));
     assert.ok(!/RMDir \/r/.test(code) && !/Update\\\*/.test(code));
-    const ps = resolveDefines(macroBody('GC_REMOVE_UPDATE_FOLDERS').match(/-Command "([^"]*)"/)[1]);
-    assert.ok(ps.includes("'$PROGRAMFILES64\\GateControl Community Update'+$$n"));
+    const ps = macroBody('GC_REMOVE_OWN_FOLDERS').match(/-Command "([^"]*)"/)[1];
+    assert.ok(ps.includes("'$PROGRAMFILES64\\${NAME}'+$$n"));
+    assert.ok(ps.indexOf('if (-not $$ok) { continue }') < ps.indexOf('${CONTENT}') && ps.indexOf('${CONTENT}') < ps.indexOf('$$d.Delete()'));
     // every name the core may take, and the rights it gives
     const core = coreModule('src/utils/admin-dir.js');
     if (core) {
@@ -342,7 +346,9 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
     // no link, no folder of somebody else, nothing below it, no module
     for (const need of ['-band 1024', 'AreAccessRulesProtected', 'GetOwner', "'S-1-5-32-544','S-1-5-18'"]) assert.ok(ps.includes(need), need);
     assert.ok(ps.indexOf('if (-not $$ok) { continue }') < ps.indexOf('.Delete()'));
-    assert.ok(!/Delete\(\$\$true\)|AllDirectories|Remove-Item|Get-|Set-/.test(ps));
+    assert.ok(!/Delete\(\$\$true\)|AllDirectories|Remove-Item|Get-|Set-/.test(ps + calls[0][2]));
+    // the folders of the people: only those, no link
+    assert.match(calls[1][2], /GetDirectories\('S-1-\*'\)\) \{ if \(-not \(\[int\]\$\$f\.Attributes -band 1024\)\) \{ try \{ \$\$f\.Delete\(\$\$true\)/);
   });
 
   it('removes the autostart task the app registers, only on a real uninstall', () => {
