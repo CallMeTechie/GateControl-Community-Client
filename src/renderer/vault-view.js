@@ -1151,8 +1151,12 @@
 			const st = S.status || {};
 			for (const n of st.notices || []) {
 				const key = `vault.notice.${['conflict', 'limit', 'refused'].includes(n.code) ? n.code : 'refused'}`;
+				// a copy was made: in which vault it is (moved out of a vault that is read-only now: from and into are the same)
+				const where = (id) => names().get(id) || t('vault.notice.otherVault');
+				const why = n.why !== 'read_only' ? 'kept_deleted' : n.from === n.into ? 'kept_moved' : 'kept_read_only';
+				const text = n.code === 'kept' ? t(`vault.notice.${why}`, { from: where(n.from), into: where(n.into) }) : t(key);
 				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status' }, [
-					icon('alert', 16), el('span', { text: t(key) }),
+					icon('alert', 16), el('span', { text }),
 					btn('btn-ghost btn-sm', t('vault.notice.dismiss'), () => call(api.clearNotices).then(refreshStatus)),
 				]));
 			}

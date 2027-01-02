@@ -293,7 +293,11 @@
     "notice": {
       "conflict": "Auf zwei Geräten gleichzeitig geändert – beide Fassungen bleiben erhalten (die Kopie ist als „Konflikt“ markiert).",
       "limit": "Der Tresor ist voll – eine Änderung wartet auf diesem PC.",
-      "refused": "Eine Änderung wurde nicht angenommen (keine Berechtigung mehr oder der Eintrag wurde gelöscht). Deine Fassung bleibt erhalten, als Kopie „(Konflikt)“.",
+      "refused": "Eine Änderung wurde nicht angenommen und wartet auf diesem PC.",
+      "kept_read_only": "In „{{from}}“ darfst du nicht mehr schreiben. Deine Änderung liegt als Kopie „(Konflikt)“ im Tresor „{{into}}“.",
+      "kept_moved": "Deine Änderung an einem Eintrag aus einem Tresor, in dem du nur noch lesen darfst, liegt als Kopie „(Konflikt)“ im Tresor „{{into}}“.",
+      "kept_deleted": "Ein Eintrag wurde auf einem anderen Gerät endgültig gelöscht, während deine Änderung wartete. Sie liegt als Kopie „(Konflikt)“ im Tresor „{{into}}“.",
+      "otherVault": "anderer Tresor",
       "dismiss": "Ausblenden"
     },
     "unreadable": {

@@ -167,6 +167,26 @@ test.describe('a new key of a vault', () => {
     await expect(page.locator('#vault-list')).not.toContainText('Bohrer');
   });
 
+  test('Vault: writing not allowed any more: the change is a copy in the own vault, the hint names it', async ({ launchApp, mock }) => {
+    const { srv } = mock.setVault();
+    const { page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    const id = await familyVault(page);
+    for (const m of srv.vaults.get(id).members.values()) m.role = 'read';
+    await page.evaluate(async (vaultId) => {
+      const v = window.gatecontrol.vault;
+      await v.save({ vaultId, data: { type: 'note', title: 'Gartentor', notes: 'links' } });
+      await v.sync();
+      await v.sync();
+    }, id);
+    const hint = page.locator('#page-vault .vt-banner', { hasText: 'darfst du nicht mehr schreiben' });
+    await expect(hint).toHaveCount(1);
+    await expect(hint).toContainText('In „Familie“ darfst du nicht mehr schreiben. Deine Änderung liegt als Kopie „(Konflikt)“ im Tresor „Persönlich“.');
+    await expect(page.locator('#vault-list')).toContainText('Gartentor (Konflikt)');
+    await shots(page, 'vault-kopie-hinweis');
+  });
+
   test('Vault: the server has no account any more: the copy stays and is set up again', async ({ launchApp, mock }) => {
     const { srv } = mock.setVault();
     const { page } = await launchApp();

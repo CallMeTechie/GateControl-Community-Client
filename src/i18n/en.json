@@ -293,7 +293,11 @@
     "notice": {
       "conflict": "Changed on two devices at once – both versions are kept (the copy is marked “conflict”).",
       "limit": "The vault is full – a change is waiting on this PC.",
-      "refused": "A change was not accepted (no right any more, or the entry was deleted). Your version is kept as a copy “(conflict)”.",
+      "refused": "A change was not accepted and is waiting on this PC.",
+      "kept_read_only": "You may not write in “{{from}}” any more. Your change is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "kept_moved": "Your change of an entry from a vault you may only read now is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "kept_deleted": "An entry was deleted for good on another device while your change was waiting. It is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "otherVault": "another vault",
       "dismiss": "Dismiss"
     },
     "unreadable": {
