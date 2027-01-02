@@ -36,6 +36,20 @@ describe('the person turns the kill switch on or off', () => {
     assert.deepEqual(await switchKillSwitch({ ...off, enabled: false }), { failed: false, wanted: false, blocking: false, notice: null });
   });
 
+  it('the other edition of GateControl blocks on: that is said when it is off here, and only then', async () => {
+    for (const [why, enabled, text] of [['other_blocks', false, 'ui.killswitch.otherBlocks'], ['other_blocks', true, null], ['windows', false, null], [null, false, null]]) {
+      const s = setup({ wanted: !enabled, enabled: !enabled });
+      s.killSwitch.why = why;
+      assert.equal((await switchKillSwitch({ ...s, enabled })).notice, text, `${why} ${enabled}`);
+    }
+    const s = setup({ wanted: true, enabled: true });
+    s.killSwitch.why = 'other_blocks';
+    assert.deepEqual(await liftKillSwitch(s), { failed: false, blocking: false, notice: 'ui.killswitch.otherBlocks' });
+    s.killSwitch.disable = async () => { throw new Error('netsh'); };
+    s.killSwitch.enabled = true;
+    assert.equal((await liftKillSwitch(s)).notice, 'ui.killswitch.offFailedBlocking');
+  });
+
   it('the settings file is held: „on“ changes nothing and says so, „off“ works', async () => {
     const held = { set() { throw new Error('EPERM'); } };
     const on = setup();

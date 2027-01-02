@@ -45,6 +45,7 @@ function createDns({
     plugin, filter, device, counters, top, me, outageSince, internet, profile,
     may: { durations: [5, 30, 60], maxMinutes: 60, forever: false, reason: null, ...may },
     pages: null, grants: [], asks: [],
+    home: null, // at home without the VPN (plugin 1.4.0); older ones do not say it
     pause: null, // { scope, until (ms | null), openEnd, since (ms), by }
     log: [], fail: null, clock: null,
   };
@@ -96,6 +97,7 @@ function createDns({
         choices: [{ for: 15, minutes: 15 }, { for: 60, minutes: 60 }, { for: 'morning', until: iso(now + 600 * MIN) }],
         running: state.grants, asks: state.asks, inbox: state.pages.inbox || [], children: state.pages.children || [],
       } } : {}),
+      ...(state.home ? { home: state.home } : {}),
       today: [], devices: [], manage: false, log: { enabled: true, visible: true },
       serverTime: iso(now),
     };

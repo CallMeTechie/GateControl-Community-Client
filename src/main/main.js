@@ -70,7 +70,7 @@ const { installWindowGuard, guardIpc } = require('@gatecontrol/client-core');
 // Autostart: Task Scheduler task from a task XML (core utils/autostart-task).
 const { autostartTask, windowsPaths } = require('@gatecontrol/client-core');
 const { createAutostart } = require('./autostart');
-const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
+const { switchKillSwitch, liftKillSwitch, OTHER } = require('./killswitch-setting');
 const { createBlockExit, crashed } = require('./block-exit');
 const { createStartGuard } = require('./start-guard');
 const { rememberSize } = require('./window-size');
@@ -640,7 +640,7 @@ async function freeInternet() {
 	crashBack = null;
 	await flow.disconnect(() => takeTunnelDown(), { byPerson: true }).catch((err) => log.error('Internet freigeben:', err.message));
 	broadcastState(tunnelStatus());
-	return { ok: killSwitch.enabled !== true };
+	return { ok: killSwitch.enabled !== true, other: killSwitch.why === OTHER }; // the other edition goes on blocking: said by taking the tunnel down
 }
 
 function rememberFreed(at) {
@@ -1355,7 +1355,7 @@ const startGuard = createStartGuard({
 		if (policy.killSwitch === 'required') return ks.enabled || await ks.isActive() ? 'required' : 'free';
 		await ks.recoverStaleState({ keepActive: false });
 		await ks.disable();
-		return 'free';
+		return ks.why === OTHER ? 'other' : 'free';
 	},
 	ask: async (err) => {
 		await Promise.race([blocking, new Promise((r) => { setTimeout(r, 15000); })]); // vielleicht fängt es gerade erst an zu sperren

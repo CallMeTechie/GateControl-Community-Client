@@ -392,6 +392,22 @@ test.describe('one page for a while', () => {
     await expect(page.locator(`${PAGES} [data-card="running"]`)).toHaveCount(0);
   });
 
+  test('at home without the VPN: nothing of it with an older server or plugin; offered: this PC is asked for', async ({ launchApp, mock }) => {
+    const dns = mock.setDns();
+    dns.pages = { recent: [{ domain: 'pay.shop.example', list: 'ads', can: 'allow' }] };
+    const { page } = await open(launchApp, mock);
+    await expect(at(page, 'recent:pay.shop.example')).toBeVisible();
+    await expect(page.locator(`${PAGES} [data-card="home"]`)).toHaveCount(0);
+    await expect(at(page, 'request')).toHaveCount(0);
+    expect(mock.requests.filter((r) => /pages\/home-/.test(r.path))).toEqual([]);
+
+    dns.home = { state: 'unassigned' };
+    await refresh(page);
+    await expect(page.locator(`${PAGES} [data-card="home"]`)).toBeVisible();
+    await expect(at(page, 'request')).toBeVisible();
+    await expect(at(page, 'recent:pay.shop.example')).toHaveCount(0);
+  });
+
   test('a typed address survives the redraw; a refusal is said in the server\'s words', async ({ launchApp, mock }) => {
     const dns = mock.setDns();
     dns.pages = { recent: [], can: 'allow' };

@@ -11,10 +11,15 @@
  *     on did not work: still „on“ when it blocks all the same; else as `keepWish` says
  *   liftKillSwitch({ … })              the app lifts the block for a while → { failed, blocking, notice }; the setting stays
  *
- * `notice`: the key of the text that says after an error whether the internet is blocked now, or null.
+ * `notice`: the key of the text that says after an error whether the internet is blocked now; or, turned off without one, that
+ * the other edition of GateControl goes on blocking (killSwitch.why, core services/killswitch-control.js); or null.
  */
 
 const KEY = 'tunnel.killSwitch';
+
+/** The default policy of the firewall belongs to both editions: whoever is turned off last opens it. */
+const OTHER = 'other_blocks';
+const otherNotice = (killSwitch) => (killSwitch.enabled !== true && killSwitch.why === OTHER ? 'ui.killswitch.otherBlocks' : null);
 
 const notice = (wantedOn, blocking) => `ui.killswitch.${wantedOn ? 'onFailed' : 'offFailed'}${blocking ? 'Blocking' : 'Open'}`;
 
@@ -48,7 +53,7 @@ async function switchKillSwitch({ enabled, killSwitch, store, log, enable = () =
   const blocking = killSwitch.enabled === true;
   // somebody switched again meanwhile: that wish counts
   if (failed && (store.get(KEY, false) === true) === enabled) store.set(KEY, blocking || (enabled && (keepWish || before)));
-  return { failed, wanted: store.get(KEY, false) === true, blocking, notice: failed ? notice(enabled, blocking) : null };
+  return { failed, wanted: store.get(KEY, false) === true, blocking, notice: failed ? notice(enabled, blocking) : enabled ? null : otherNotice(killSwitch) };
 }
 
 async function liftKillSwitch({ killSwitch, log }) {
@@ -60,7 +65,7 @@ async function liftKillSwitch({ killSwitch, log }) {
     log.error('Kill-switch could not be lifted:', err.message);
   }
   const blocking = killSwitch.enabled === true;
-  return { failed, blocking, notice: failed ? notice(false, blocking) : null };
+  return { failed, blocking, notice: failed ? notice(false, blocking) : otherNotice(killSwitch) };
 }
 
-module.exports = { switchKillSwitch, liftKillSwitch };
+module.exports = { switchKillSwitch, liftKillSwitch, OTHER };

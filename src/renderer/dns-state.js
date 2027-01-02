@@ -214,7 +214,8 @@
 			v.chip.text = t('dnsProtect.chip.unfiltered');
 			return v;
 		}
-		if (ctx.connected === false) notes.push(t('dnsProtect.disconnected'));
+		// at home without the VPN (plugin 1.4.0) the filter of the home network holds
+		if (ctx.connected === false) notes.push(t(d.home && d.home.state !== 'filter_off' ? 'dnsProtect.home.filter' : 'dnsProtect.disconnected'));
 		// plugin 1.2.0: the profile also holds at home (shared with the home network's DNS filter); else no line, as before
 		if (d.profile && d.profile.home) v.home = t('dnsProtect.profile.home', { name: d.profile.name });
 		if (d.state === 'paused') {

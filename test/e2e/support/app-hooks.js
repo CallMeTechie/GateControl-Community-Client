@@ -149,6 +149,7 @@ function install({ app, env }) {
         // state.killSwitchStuck = 'blocking' | 'open': it cannot be turned off completely, and what is so then
         if (state.killSwitchStuck) { this.is(state.killSwitchStuck === 'blocking'); throw new Error('E2E: stuck'); }
         this.is(false);
+        this.otherBlocks = state.otherBlocks === true; // the other edition of GateControl blocks as well
       });
     }
     async recoverStaleState() { record('killswitch.recover'); const was = this.enabled; this.is(false); return was ? 'cleaned' : 'none'; }

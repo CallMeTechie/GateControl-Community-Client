@@ -13,7 +13,7 @@
  *   await guard.fail(err)             es geht nicht weiter: fragen, ob die Sperre aufgehoben wird, oder aufheben; sagen, beenden; einmal
  *
  * ask(err) → 'free' | 'kept' (die Person hat es entschieden und weiß es) | null (es sperrt nichts)
- * free() → 'free' | 'required' (die Richtlinie schreibt die Sperre vor, sie bleibt); wirft, wenn es nicht ging
+ * free() → 'free' | 'other' (die andere App sperrt weiter) | 'required' (die Richtlinie schreibt die Sperre vor, sie bleibt); wirft, wenn es nicht ging
  */
 const KEY = 'startUnfinished';
 const STEP_MS = 15000;

@@ -245,6 +245,13 @@ describe('the card', () => {
   it('the tunnel is down: a note that only a connected device is filtered', () => {
     assert.deepEqual(DS.cardView(snap(), ctx({ connected: false }), t).notes, ['dnsProtect.disconnected']);
     assert.deepEqual(DS.cardView(snap(paused()), ctx({ connected: false }), t).notes, ['dnsProtect.disconnected']);
+    // at home without the VPN the filter of the home network holds, unless it is off
+    for (const [state, key] of [['ready', 'home.filter'], ['unassigned', 'home.filter'], ['filter_off', 'disconnected']]) {
+      const s = snap();
+      s.data.home = { state, device: null };
+      assert.deepEqual(DS.cardView(s, ctx({ connected: false }), t).notes, [`dnsProtect.${key}`]);
+      assert.deepEqual(DS.cardView(s, ctx({ connected: true }), t).notes, []);
+    }
     assert.deepEqual(DS.cardView(snap(), ctx({ connected: undefined }), t).notes, []);
     // not where it would only confuse
     assert.deepEqual(DS.cardView(snap(data({ state: 'fallback', outage: { since: null } })), ctx({ connected: false }), t).notes, []);
@@ -345,9 +352,13 @@ describe('the page and main', () => {
       for (const m of pv.matchAll(/\bT\('([a-z0-9_]+)'/g)) keys.add(`dnsProtect.pages.${m[1]}`);
       for (const m of pv.matchAll(/'([a-z][a-z0-9_]+)'/g)) if (typeof de.dnsProtect.pages[m[1]] === 'string') keys.add(`dnsProtect.pages.${m[1]}`);
       for (const m of pv.matchAll(/'(dnsProtect\.[a-zA-Z0-9_.]+)'/g)) keys.add(m[1]);
+      // at home without the VPN: H('x') is dnsProtect.home.x
+      if (de.dnsProtect.home) for (const m of pv.matchAll(/'([a-z_]+)'/g)) for (const x of [m[1], `${m[1]}_title`]) if (typeof de.dnsProtect.home[x] === 'string') keys.add(`dnsProtect.home.${x}`);
       for (const x of ['for_15', 'for_60', 'state_open', 'state_allowed', 'state_denied', 'state_expired', 'reasons.profile', 'reasons.children', 'lists.ads', 'lists.malware', 'lists.adult', 'lists.gambling', 'lists.ads_stevenblack']) keys.add(`dnsProtect.pages.${x}`);
     }
     assert.ok(keys.size > 70, `found ${keys.size} keys`);
+    // a core from before „zu Hause ohne VPN“ has none of it
+    if (!de.dnsProtect.home) for (const k of [...keys]) if (k.startsWith('dnsProtect.home.')) keys.delete(k);
     for (const k of keys) {
       assert.equal(typeof get(de, k), 'string', `${k} missing in core de.json`);
       assert.equal(typeof get(en, k), 'string', `${k} missing in core en.json`);
