@@ -541,8 +541,15 @@
 			if (key !== S.built) {
 				closeMenu();
 				if (!key.startsWith('home')) closeDialog();
+				// the unlock page built again because Windows Hello's answer came: what is typed by now stays
+				const was = String(S.built || '').split('|');
+				const pw = was[0] === 'unlock' && key.startsWith('unlock|') && key.split('|')[2] === was[2] ? rootEl.querySelector('#vault-unlock-pw') : null;
+				const typed = pw && pw.value ? { value: pw.value, focus: document.activeElement === pw } : null;
+				if (pw) pw.value = '';
 				S.built = key;
 				build(key);
+				const next = typed ? rootEl.querySelector('#vault-unlock-pw') : null;
+				if (next) { next.value = typed.value; if (typed.focus) next.focus(); }
 			} else {
 				update();
 			}
