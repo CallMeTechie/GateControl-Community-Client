@@ -171,10 +171,10 @@
 			status: null,
 			shown: false,
 			built: null,          // key of the screen on the page
-			flow: null,           // 'setup' | 'setupDone' | 'recover' | 'recoverKey'
+			flow: null,           // 'setup' | 'setupDone' | 'recover' | 'newKey'
 			setupKey: null,       // recovery key between vault:setup and vault:setup:confirm
 			setupBusy: false,     // vault:setup running (its vault:state can come first)
-			recoveryKey: null,    // new recovery key after completeRecovery
+			newKey: null,         // a recovery key that is shown; it counts once the person has kept it
 			sub: 'list',          // list | trash | vaults | vault | emergency | emView | import | settings | tags
 			filter: null,         // vault id of the chips
 			tagFilter: { tag: null, untagged: false }, // 1.7.0: one tag (as shown) or „Ohne Tag“, kept while unlocked
@@ -380,6 +380,7 @@
 			S.history = null;
 			S.people = null;
 			S.em = null;
+			S.emAsk = undefined;
 			S.emView = null;
 			S.imp = null;
 			S.totp = null;
@@ -407,8 +408,16 @@
 			if (dlg && dlg.gone && dlg.gone !== st.gone) { closeDialog(); if (!st.gone && !restoring) toast(t('vault.err.accountBack'), 'info'); }
 			if (typeof o.onStatus === 'function') { try { o.onStatus(st); } catch { /* app */ } }
 			if (was && was.unlocked && !st.unlocked) wipe();
+			// locked while a new recovery key was shown: it does not count, and the page says so until the next unlock
+			if (!st.unlocked && S.newKey) {
+				S.unlockErr = t(`vault.newRk.${S.newKeyUnsure ? 'unsure' : 'gone'}${S.newKeyFor === 'recovery' ? 'Recovered' : ''}`);
+				S.newKeyFor = null;
+				S.newKey = null;
+				S.flow = null;
+			}
 			if (!st.unlocked) S.dataRev = null;
-			if (st.state !== 'available') { S.flow = null; S.setupKey = null; }
+			// (a new recovery key that is shown stays there: whether it counts is not decided yet)
+			if (st.state !== 'available') { if (!S.newKey) S.flow = null; S.setupKey = null; }
 			if (!st.setupPending && S.setupKey && st.account !== 'ready') {
 				// a lock (or another device) discarded the unconfirmed setup: its recovery key is void
 				S.setupKey = null;
@@ -516,8 +525,7 @@
 			if (g === 'setup') return 'setup2';
 			if (g === 'unlock' && S.flow === 'recover') return 'recover';
 			if (g === 'home' && S.flow === 'setupDone') return 'setup3';
-			if (g === 'home' && S.flow === 'recoverKey' && S.recoveryKey) return 'recoverKey';
-			if ((g === 'home' || g === 'newpw') && S.flow === 'recoverBusy') return 'newpw';
+			if ((g === 'home' || g === 'newpw') && S.flow === 'newKey' && S.newKey) return 'newKey';
 			if (g === 'home') return `home:${S.sub}`;
 			return g;
 		}
@@ -525,7 +533,7 @@
 		function render() {
 			let key = screen();
 			// the unlock screen changes with Windows Hello (on, blocked, not available here)
-			if (key === 'unlock') key = `unlock|${VS.helloView(S.status, t).key}`;
+			if (key === 'unlock') key = `unlock|${VS.helloView(S.status, t).key}|${S.status.passwordDamaged ? 'damaged' : ''}`;
 			if (key !== S.built) {
 				closeMenu();
 				if (!key.startsWith('home')) closeDialog();
@@ -554,7 +562,7 @@
 				case 'unlock': return box.appendChild(buildUnlock());
 				case 'recover': return box.appendChild(buildRecover());
 				case 'newpw': return box.appendChild(buildNewPassword());
-				case 'recoverKey': return box.appendChild(buildRecoveryKey(S.recoveryKey, { title: t('vault.recover.newKeyTitle'), step: null, done: () => { S.flow = null; S.recoveryKey = null; render(); } }));
+				case 'newKey': return box.appendChild(buildNewKey());
 				default: return box.appendChild(stateCard('lock', t('vault.loading'), null));
 			}
 		}
@@ -749,9 +757,9 @@
 		}
 
 		/** The recovery key with print / copy / tips and the "kept safe" check (setup step 2, after a recovery). */
-		function buildRecoveryKey(key, { title, step, done, back, busyText }) {
+		function buildRecoveryKey(key, { title, step, done, back, busyText, note = null, nextText = t('vault.next') }) {
 			const err = el('div', { class: 'vt-err', role: 'alert' });
-			const next = btn('btn-pri', t('vault.next'), () => go(), { id: 'vault-recovery-next', disabled: true });
+			const next = btn('btn-pri', nextText, () => go(), { id: 'vault-recovery-next', disabled: true });
 			const check = el('input', { type: 'checkbox', id: 'vault-recovery-ok', on: { change: () => { next.disabled = !check.checked; } } });
 			const go = async () => {
 				if (!check.checked) return;
@@ -759,7 +767,7 @@
 				err.textContent = '';
 				if (busyText) next.textContent = busyText;
 				const r = await done();
-				next.textContent = t('vault.next');
+				next.textContent = nextText;
 				next.disabled = !check.checked;
 				if (r && r.ok === false) err.textContent = VS.errorText(r, t);
 			};
@@ -768,6 +776,7 @@
 				step ? steps(step) : null,
 				el('h2', { class: 'disp', text: title }),
 				el('p', { class: 'vt-desc', text: t('vault.recovery.text') }),
+				note ? el('p', { class: 'vt-desc', id: 'vault-recovery-note', text: note }) : null,
 				el('div', { class: 'vt-rk', id: 'vault-recovery-key', 'aria-label': t('vault.recovery.label') }, VS.recoveryGroups(key).map((g) => el('span', { text: g }))),
 				el('div', { class: 'vt-form-acts', style: 'justify-content:flex-start' }, [
 					btn('btn-sec btn-sm', [icon('print', 15), el('span', { text: t('vault.recovery.print') })], () => printKey(key)),
@@ -778,6 +787,38 @@
 				err,
 				el('div', { class: 'vt-form-acts' }, [back ? btn('btn-ghost', t('vault.cancel'), back) : null, next]),
 			]);
+		}
+
+		const keyText = (k, recovered) => `vault.newRk.${k}${recovered ? 'Recovered' : ''}`;
+
+		/** Another recovery key, shown: it counts once the person has kept it (main sends it only then). */
+		function buildNewKey() {
+			const recovered = S.newKeyFor === 'recovery'; // (with a new master password)
+			const leave = () => { S.newKey = null; S.newKeyUnsure = false; S.newKeyFor = null; S.flow = null; if (!recovered) S.sub = 'settings'; render(); };
+			return buildRecoveryKey(S.newKey, {
+				title: t('vault.recover.newKeyTitle'),
+				step: null,
+				note: t(keyText(S.newKeyUnsure ? 'unsure' : 'note', recovered)),
+				nextText: t('vault.newRk.finish'),
+				busyText: t('vault.newRk.saving'),
+				back: async () => {
+					const r = await call(api.cancelRecoveryKey);
+					leave();
+					toast(t(r.ok && r.unsure ? keyText('unsure', recovered) : recovered ? 'vault.newRk.goneRecovered' : 'vault.newRk.cancelled'), r.ok && r.unsure ? 'error' : 'info');
+				},
+				done: async () => {
+					const r = await call(api.confirmRecoveryKey);
+					if (!r.ok) {
+						S.newKeyUnsure = true;
+						const note = rootEl.querySelector('#vault-recovery-note');
+						if (note) note.textContent = t(keyText('unsure', recovered)); // (no longer certain that the old one works)
+						return r;
+					}
+					leave();
+					toast(t('vault.newRk.done'), 'success');
+					return r;
+				},
+			});
 		}
 
 		function buildSetupKey() {
@@ -811,6 +852,21 @@
 			});
 		}
 
+		/** The key kept on this PC may be the last one that opens the vault while the password's package is damaged: asked first. */
+		const mayForget = () => new Promise((resolve) => {
+			if (!(S.status && S.status.passwordDamaged)) { resolve(true); return; }
+			let yes = false;
+			dialog({
+				title: t('vault.damaged.forgetTitle'),
+				body: [el('p', { class: 'vt-desc', text: t('vault.damaged.forgetText') })],
+				actions: [
+					{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => closeDialog() },
+					{ label: t('vault.damaged.forgetYes'), cls: 'btn-danger', run: () => { yes = true; closeDialog(); } },
+				],
+				onClose: () => resolve(yes),
+			});
+		});
+
 		function rememberRow() {
 			const st = S.status || {};
 			// Windows Hello asks for the person every time: "Angemeldet bleiben" would open without them
@@ -818,6 +874,7 @@
 			const sw = el('button', { type: 'button', class: `sw${st.remember ? ' on' : ''}`, role: 'switch', 'aria-checked': st.remember ? 'true' : 'false', 'aria-label': t('vault.remember.title'), id: 'vault-remember', disabled: usable ? null : true }, [el('span')]);
 			sw.addEventListener('click', async () => {
 				const on = !sw.classList.contains('on');
+				if (!on && !await mayForget()) return;
 				sw.disabled = true;
 				const r = await call(api.setSettings, { remember: on });
 				sw.disabled = false;
@@ -839,6 +896,7 @@
 			const sw = el('button', { type: 'button', class: `sw${v.on ? ' on' : ''}`, role: 'switch', 'aria-checked': v.on ? 'true' : 'false', 'aria-label': t('vault.hello.title'), id: 'vault-hello', disabled: v.disabled ? true : null }, [el('span')]);
 			sw.addEventListener('click', async () => {
 				if (!v.on) { helloDialog(); return; }
+				if (!await mayForget()) return;
 				sw.disabled = true;
 				const r = await call(api.setHello, false);
 				sw.disabled = false;
@@ -939,6 +997,7 @@
 				go.textContent = t('vault.unlock.button');
 				go.disabled = false;
 				if (!r.ok) {
+					if (r.code === 'user_key_damaged') { await refreshStatus(); return; }
 					err.textContent = VS.errorText(r, t);
 					pw.input.select();
 					return;
@@ -956,6 +1015,7 @@
 				el('div', { class: 'vt-gate-icon' }, [icon('lock', 26)]),
 				el('h2', { class: 'disp', text: t('vault.locked.title') }),
 				last ? el('p', { class: 'vt-desc', text: last }) : null,
+				st.passwordDamaged ? damagedBox(st, hv) : null,
 				st.remember && st.rememberAvailable ? btn('btn-sec', [icon('unlock', 16), el('span', { text: t('vault.unlock.remembered') })], () => unlockRemembered(false), { id: 'vault-unlock-remembered' }) : null,
 				refs.helloBtn,
 				refs.helloBtn ? el('div', { class: 'vt-or', text: t('vault.hello.orPassword') }) : null,
@@ -969,6 +1029,48 @@
 					go,
 				]),
 			]);
+		}
+
+		/** The right password, but its package holds no key: what helps, and what must stay as it is until then. */
+		function damagedBox(st, hv) {
+			const way = hv.primary ? 'hello' : st.remember && st.rememberAvailable ? 'remembered' : 'other';
+			return el('div', { class: 'vt-alert', role: 'alert', id: 'vault-damaged' }, [
+				el('b', { text: t('vault.damaged.title') }),
+				el('span', { text: t(`vault.damaged.${way}`) }),
+				el('span', { text: t('vault.damaged.keep') }),
+				el('div', { class: 'vt-form-acts' }, [btn('btn-sec btn-sm', t('vault.damaged.recover'), () => { S.flow = 'recover'; render(); }, { id: 'vault-damaged-recover' })]),
+			]);
+		}
+
+		/** Open here by another way: the same password once more, and the key in use is stored with it again. */
+		function repairDialog() {
+			const pw = pwInput({ id: 'vault-repair-pw', 'aria-label': t('vault.unlock.password') });
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const go = async () => {
+				const b = d.buttons.go;
+				if (b.disabled || !pw.input.value) return;
+				b.disabled = true;
+				err.textContent = '';
+				const r = await call(api.repairPassword, pw.input.value);
+				b.disabled = false;
+				if (!r.ok && r.code !== 'not_damaged') { err.textContent = VS.errorText(r, t); if (r.code === 'wrong_password') pw.input.select(); return; }
+				pw.input.value = '';
+				closeDialog();
+				toast(t(r.ok ? 'vault.damaged.done' : 'vault.err.notDamaged'), 'success');
+				refreshStatus();
+			};
+			const d = dialog({
+				title: t('vault.damaged.repairTitle'),
+				body: [
+					el('p', { class: 'vt-desc', text: t('vault.damaged.repairText') }),
+					el('div', { class: 'field' }, [el('label', { for: 'vault-repair-pw', text: t('vault.unlock.password') }), pw.box]),
+					err,
+				],
+				actions: [{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => closeDialog() }, { id: 'go', label: t('vault.damaged.repairButton'), cls: 'btn-pri', run: () => go() }],
+				onClose: () => { pw.input.value = ''; },
+			});
+			d.buttons.go.id = 'vault-repair-go';
+			pw.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
 		}
 
 		function buildRecover() {
@@ -1011,15 +1113,17 @@
 				go.disabled = true;
 				err.textContent = '';
 				go.textContent = t('vault.setup.creating');
-				S.flow = 'recoverBusy'; // its vault:state (recovering: false) can come before the answer
-				const r = await call(api.completeRecovery, f.value());
+				// shown first; both new ones are sent only when the key is kept (buildNewKey)
+				const r = await call(api.prepareRecovery, f.value());
 				go.textContent = t('vault.next');
 				go.disabled = false;
-				if (!r.ok) { S.flow = null; err.textContent = VS.errorText(r, t); render(); return; }
+				if (!r.ok) { err.textContent = VS.errorText(r, t); return; }
 				f.clear();
-				S.recoveryKey = r.recoveryKey;
-				S.flow = 'recoverKey';
-				refreshStatus();
+				S.newKey = r.recoveryKey;
+				S.newKeyUnsure = false;
+				S.newKeyFor = 'recovery';
+				S.flow = 'newKey';
+				render();
 			};
 			for (const i of f.inputs) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
 			return el('div', { class: 'card vt-gate-card' }, [
@@ -1158,6 +1262,28 @@
 				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status' }, [
 					icon('alert', 16), el('span', { text }),
 					btn('btn-ghost btn-sm', t('vault.notice.dismiss'), () => call(api.clearNotices).then(refreshStatus)),
+				]));
+			}
+			// sent without an answer before: what the server has settles it
+			if (st.recoverySent === 'taken' || st.recoverySent === 'not') {
+				refs.banners.appendChild(el('div', { class: `vt-banner ${st.recoverySent === 'taken' ? 'vt-banner-info' : 'vt-banner-warn'}`, role: 'status', id: 'vault-recovery-banner' }, [
+					icon('key', 16), el('span', { text: t(keyText(st.recoverySent === 'taken' ? 'arrived' : 'notYet', st.recoveryWithPassword)) }),
+					btn('btn-ghost btn-sm', t('vault.notice.dismiss'), () => call(api.recoverySeen).then(refreshStatus)),
+				]));
+			}
+			if (st.passwordDamaged) {
+				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status', id: 'vault-damaged-banner' }, [
+					icon('key', 16), el('span', { text: t('vault.damaged.banner') }), btn('btn-ghost btn-sm', t('vault.damaged.fix'), () => repairDialog(), { id: 'vault-damaged-fix' }),
+				]));
+			}
+			// trusted people named while an older version had an error: asked once
+			if (st.emergencyAsks && S.emAsk === undefined) {
+				S.emAsk = 0;
+				call(api.emergency).then((r) => { S.emAsk = r.ok ? (r.granted || []).filter((e) => e.check).length : 0; if (S.emAsk) renderHead(); });
+			}
+			if (S.emAsk > 0 && S.sub !== 'emergency') {
+				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-info', role: 'status', id: 'vault-em-banner' }, [
+					icon('lifebuoy', 16), el('span', { text: t('vault.em.checkBanner') }), btn('btn-ghost btn-sm', t('vault.em.checkShow'), () => setSub('emergency'), { id: 'vault-em-show' }),
 				]));
 			}
 			// a vault's new key this PC cannot place, or a key change whose members are still to be compared
@@ -1440,7 +1566,7 @@
 
 		function detailKey() {
 			const d = S.detail;
-			return `${S.selId}|${d ? `${d.rev}|${d.pending}|${d.vaultId}` : S.detailErr ? 'err' : 'load'}|${[...S.revealed].join(',')}|${S.mode}|${S.vaults.map((v) => `${v.id}:${v.canWrite}:${v.name}`).join(',')}`;
+			return `${S.selId || (S.entries.length ? 'pick' : 'none')}|${d ? `${d.rev}|${d.pending}|${d.vaultId}` : S.detailErr ? 'err' : 'load'}|${[...S.revealed].join(',')}|${S.mode}|${S.vaults.map((v) => `${v.id}:${v.canWrite}:${v.name}`).join(',')}`;
 		}
 
 		function renderDetail(force) {
@@ -1781,13 +1907,16 @@
 			if (box) box.classList.toggle('is-low', tp.left <= 5);
 		}
 
+		/** A quick change that somebody else's stands against: say so and show the entry as it is now. */
+		function failSave(r) { fail(r); if (r.code === 'changed' && S.selId) loadDetail(S.selId, true); }
+
 		async function toggleFav() {
 			const d = S.detail;
 			if (!d) return;
 			const data = { ...d.data, fav: !d.fav };
 			if (!data.fav) delete data.fav;
-			const r = await call(api.save, { id: d.id, vaultId: d.vaultId, data });
-			if (!r.ok) fail(r);
+			const r = await call(api.save, { id: d.id, vaultId: d.vaultId, base: d.base, data });
+			if (!r.ok) failSave(r);
 		}
 
 		async function trashEntry(d) {
@@ -1840,8 +1969,8 @@
 						btn('btn-sec btn-xs', t('vault.copy'), () => copy({ text: pw }, t(isKey ? VS.apikeyLabel('secret', VS.presetOf(v.data)) : 'vault.field.password'))),
 					]) : null,
 					writable ? btn('btn-sec btn-xs', t('vault.history.restore'), async () => {
-						const r = await call(api.save, { id: d.id, vaultId: d.vaultId, data: v.data });
-						if (!r.ok) { fail(r); return; }
+						const r = await call(api.save, { id: d.id, vaultId: d.vaultId, base: d.base, data: v.data });
+						if (!r.ok) { failSave(r); return; }
 						toast(t('vault.history.restored'), 'success');
 						S.mode = 'view';
 						S.history = null;
@@ -1879,6 +2008,7 @@
 			if (!S.detail || !VS.isKnown(S.detail.data && S.detail.data.type)) return;
 			S.detect = null;
 			S.draft = VS.draftFrom(S.detail);
+			S.editBase = S.detail.base || null; // what the form is made from (vault:save)
 			S.draftBase = JSON.parse(JSON.stringify(S.draft));
 			S.gen = null;
 			S.mode = 'edit';
@@ -2034,14 +2164,17 @@
 			form.appendChild(el('div', { class: 'vt-form-acts' }, [btn('btn-ghost', t('vault.cancel'), () => leaveEdit(), { id: 'vault-edit-cancel' }), saveBtn]));
 			refs.detail.appendChild(form);
 
-			async function save() {
+			async function save(more = {}) {
 				tagsF.flush();
 				const e = VS.draftError(dr);
 				if (e) { err.textContent = t(e); return; }
 				saveBtn.disabled = true;
 				err.textContent = '';
-				const r = await call(api.save, { id: dr.id, vaultId: dr.vaultId, data: VS.draftToData(dr) });
+				const data = VS.draftToData(dr);
+				const r = await call(api.save, { id: dr.id, vaultId: dr.vaultId, data, ...(dr.id ? { base: S.editBase } : {}), ...more });
 				saveBtn.disabled = false;
+				if (S.draft !== dr) return;
+				if (!r.ok && r.code === 'changed') { changedDialog(r, data, dr.vaultId, save); return; }
 				if (!r.ok) { err.textContent = VS.errorText(r, t); return; }
 				const id = r.id || dr.id;
 				S.mode = 'view';
@@ -2051,11 +2184,41 @@
 				S.selId = id;
 				S.detail = null;
 				S.revealed.clear();
-				toast(t('vault.edit.saved'), 'success');
+				if (more.keep === 'copy') toast(t('vaultChanged.copied', { vault: names().get(dr.vaultId) || '' }), 'success');
+				else if (r.kept && r.kept.length) toast(t('vaultChanged.merged', { parts: r.kept.map((x) => VS.partLabel(x, data, t)).join(', ') }), 'success');
+				else toast(t('vault.edit.saved'), 'success');
 				renderList();
 				renderDetail(true);
 				loadDetail(id, false);
 			}
+		}
+
+		/** The entry was changed while its form was open, in the same place (or it is gone): the person decides, nothing is saved before. */
+		function changedDialog(r, data, vaultId, save) {
+			const gone = r.gone === 'trash' || r.gone === 'deleted' ? r.gone : null;
+			const rows = gone ? [] : VS.changedRows(r, data, t, { vaultId, vaultName: (id) => names().get(id) || t('vault.notice.otherVault') });
+			let shown = false;
+			const box = el('div', { class: 'vt-changed' });
+			const cell = (row, text) => el('div', { class: `vt-changed-v${row.secret ? ` vt-secret${shown ? ' is-shown' : ''}` : ''}${text ? '' : ' is-none'}`, text: !text ? t('vaultChanged.none') : row.secret && !shown ? VS.mask(text) : text });
+			const paint = () => {
+				clear(box);
+				box.appendChild(el('div', { class: 'vt-changed-h' }, [el('span'), el('b', { text: t('vaultChanged.theirs') }), el('b', { text: t('vaultChanged.yours') })]));
+				for (const row of rows) box.appendChild(el('div', { class: 'vt-changed-r', 'data-part': row.part }, [el('span', { class: 'vt-changed-l', text: row.label }), cell(row, row.theirs), cell(row, row.mine)]));
+				if (rows.some((x) => x.secret)) box.appendChild(btn('btn-ghost btn-sm', [icon(shown ? 'eyeOff' : 'eye', 14), el('span', { text: t(shown ? 'vaultChanged.hide' : 'vaultChanged.show') })], () => { shown = !shown; paint(); }, { id: 'vault-changed-show' }));
+			};
+			if (rows.length) paint();
+			const go = (more) => () => { closeDialog(); save(more); };
+			const d = dialog({
+				title: t('vaultChanged.title'),
+				sub: gone ? t(`vaultChanged.${gone}`) : VS.changedBy(r.entry, S.vaults, t),
+				body: [rows.length ? box : null, gone ? null : el('span', { class: 'vt-hint', text: t('vaultChanged.hint') })],
+				actions: [
+					{ id: 'later', label: t('vaultChanged.later'), cls: 'btn-ghost vk-left', run: () => closeDialog() },
+					...(gone ? [] : [{ id: 'mine', label: t('vaultChanged.mine'), cls: 'btn-sec', run: go({ seen: r.base, keep: 'mine' }) }]),
+					{ id: 'copy', label: t(gone ? 'vaultChanged.asNew' : 'vaultChanged.copy'), cls: 'btn-pri', run: go({ keep: 'copy' }) },
+				],
+			});
+			d.el.id = 'vault-changed';
 		}
 
 		// ── Tag field (1.7.0) ────────────────────────────────
@@ -2371,8 +2534,8 @@
 		async function remindOff(d) {
 			const data = JSON.parse(JSON.stringify(d.data));
 			data.fields = { ...data.fields, remind: '0' };
-			const r = await call(api.save, { id: d.id, vaultId: d.vaultId, data });
-			if (!r.ok) { fail(r); return; }
+			const r = await call(api.save, { id: d.id, vaultId: d.vaultId, base: d.base, data });
+			if (!r.ok) { failSave(r); return; }
 			toast(t('vault.apikey.expiry.remindOffDone'), 'success');
 			loadDetail(d.id, true);
 		}
@@ -2421,7 +2584,7 @@
 					{ id: 'save', label: t('vault.save'), cls: 'btn-pri', run: async () => {
 						if (!value.trim()) { err.textContent = t('vault.err.invalid'); return; }
 						dl.buttons.save.disabled = true;
-						const r = await call(api.save, { id: d.id, vaultId: d.vaultId, data: VS.rotated(data, value, expires, now()) });
+						const r = await call(api.save, { id: d.id, vaultId: d.vaultId, base: d.base, data: VS.rotated(data, value, expires, now()) });
 						dl.buttons.save.disabled = false;
 						if (!r.ok) { err.textContent = VS.errorText(r, t); return; }
 						closeDialog();
@@ -3167,6 +3330,7 @@
 		async function loadEmergency() {
 			const r = await call(api.emergency);
 			S.em = r.ok ? { granted: r.granted || [], received: r.received || [] } : r;
+			if (r.ok) S.emAsk = S.em.granted.filter((e) => e.check).length;
 			renderEmergency();
 		}
 
@@ -3183,6 +3347,16 @@
 					el('b', { text: t('vault.em.requested', { name: e.grantee.name }) }),
 					el('span', { text: t('vault.em.requestedText', { name: e.grantee.name, time: VS.remainingText(t, e.releaseAt, now()) }) }),
 					el('div', { class: 'vt-form-acts' }, [btn('btn-sec btn-sm', t('vault.em.deny'), () => step(e.id, 'deny')), btn('btn-pri btn-sm', t('vault.em.approve'), () => step(e.id, 'approve'))]),
+				]));
+			}
+			for (const e of em.granted.filter((x) => x.check)) {
+				box.appendChild(el('div', { class: 'card vt-card', 'data-check': e.id }, [
+					el('h3', { text: t('vault.em.checkTitle', { name: e.grantee.name }) }),
+					el('span', { class: 'vt-desc', text: t('vault.em.checkText', { name: e.grantee.name }) }),
+					el('div', { class: 'vt-form-acts' }, [
+						btn('btn-ghost btn-sm', t('vault.em.checkNo'), async () => { const r = await call(api.emergencyChecked, e.id); if (!r.ok) fail(r); loadEmergency(); }),
+						btn('btn-pri btn-sm', t('vault.em.checkGo'), () => emergencyAgain(e)),
+					]),
 				]));
 			}
 			const mine = el('div', { class: 'card vt-card' }, [el('div', { class: 'vt-page-head' }, [
@@ -3228,6 +3402,34 @@
 				card.appendChild(list);
 				box.appendChild(card);
 			}
+		}
+
+		/** The access of a trusted person sealed anew after comparing the safety number; the waiting time stays. */
+		async function emergencyAgain(e) {
+			const r = await call(api.people);
+			const p = r.ok ? (r.people || []).find((x) => x.id === e.grantee.id && x.safetyNumber) : null;
+			if (!p) { fail(r.ok ? { ok: false, code: 'not_found' } : r); return; }
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const check = el('input', { type: 'checkbox', id: 'vault-em-compared', on: { change: () => { d.buttons.go.disabled = !check.checked; } } });
+			const d = dialog({
+				title: t('vault.em.checkTitle', { name: p.name }),
+				body: [el('div', { class: 'vt-safety-box' }, [
+					el('div', null, [icon('shield', 16, '2'), el('span', { text: t('vault.share.safetyOf', { name: p.name }) })]),
+					safetyEl(p.safetyNumber),
+					el('label', { class: 'vt-check' }, [check, el('span', { text: t('vault.share.compared', { name: p.name }) })]),
+				]), err],
+				actions: [{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => closeDialog() }, { id: 'go', label: t('vault.em.checkGo'), cls: 'btn-pri', run: async () => {
+					if (!check.checked) return;
+					d.buttons.go.disabled = true;
+					const a = await call(api.emergencyAdd, p.id, e.waitHours, p.safetyNumber);
+					if (!a.ok) { err.textContent = VS.errorText(a, t); d.buttons.go.disabled = false; return; }
+					await call(api.emergencyChecked, e.id);
+					closeDialog();
+					toast(t('vault.em.checkDone', { name: p.name }), 'success');
+					loadEmergency();
+				} }],
+			});
+			d.buttons.go.disabled = true;
 		}
 
 		async function emergencyDialog() {
@@ -3595,7 +3797,11 @@
 				err.textContent = '';
 				const r = await call(api.changePassword, cur.input.value, f.value());
 				go.disabled = false;
-				if (!r.ok) { err.textContent = VS.errorText(r, t); return; }
+				if (!r.ok) {
+					err.textContent = VS.errorText(r, t);
+					if (r.code === 'user_key_damaged') { refreshStatus(); repairDialog(); }
+					return;
+				}
 				cur.input.value = '';
 				f.clear();
 				toast(t('vault.settings.changePwDone'), 'success');
@@ -3607,6 +3813,37 @@
 				f.el,
 				err,
 				el('div', { class: 'vt-form-acts', style: 'max-width:560px' }, [go]),
+			]));
+
+			// another recovery key: the master password once more, then the key is shown on a page of its own
+			const rkPw = pwInput({ id: 'vault-newrk-pw', 'aria-label': t('vault.settings.currentPw') });
+			const rkErr = el('div', { class: 'vt-err', role: 'alert' });
+			const rkGo = btn('btn-pri btn-sm', t('vault.newRk.button'), async () => {
+				if (!rkPw.input.value || rkGo.disabled) return;
+				rkGo.disabled = true;
+				rkErr.textContent = '';
+				const r = await call(api.newRecoveryKey, rkPw.input.value);
+				rkGo.disabled = false;
+				if (!r.ok) {
+					rkErr.textContent = VS.errorText(r, t);
+					if (r.code === 'user_key_damaged') { refreshStatus(); repairDialog(); }
+					return;
+				}
+				rkPw.input.value = '';
+				S.newKey = r.recoveryKey;
+				S.newKeyUnsure = false;
+				S.newKeyFor = null;
+				S.flow = 'newKey';
+				render();
+			}, { id: 'vault-newrk', disabled: true });
+			rkPw.input.addEventListener('input', () => { rkGo.disabled = !rkPw.input.value; });
+			rkPw.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') rkGo.click(); });
+			box.appendChild(el('div', { class: 'card vt-card' }, [
+				el('h3', { text: t('vault.newRk.title') }),
+				el('span', { class: 'vt-desc', text: t('vault.newRk.text') }),
+				el('div', { class: 'field' }, [el('label', { for: 'vault-newrk-pw', text: t('vault.settings.currentPw') }), rkPw.box]),
+				rkErr,
+				el('div', { class: 'vt-form-acts', style: 'max-width:560px' }, [rkGo]),
 			]));
 
 			box.appendChild(el('div', { class: 'card vt-card' }, [
