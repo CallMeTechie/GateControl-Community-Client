@@ -31,7 +31,8 @@ async function setUp(launchApp, mock, config = {}) {
   const conf = path.join(first.dir, 'userData', 'wireguard', 'gatecontrol0.conf');
   // the app may have written it already
   try { fs.writeFileSync(conf, mock.config || '[Interface]\n', { flag: 'wx', mode: 0o600 }); } catch (err) { if (err.code !== 'EEXIST') throw err; }
-  first.app.process().kill('SIGKILL'); // gone without an end, as in a crash
+  // gone without an orderly end, as in a crash; killed from outside, Windows keeps its lock for a moment
+  await first.app.evaluate(({ app }) => { setTimeout(() => app.exit(1), 50); });
   await first.exited;
   return first.dir;
 }
@@ -88,6 +89,21 @@ test('kept blocked: the window does not ask again, and the VPN comes back', asyn
   expect(types()).not.toContain('killswitch.disable');
   expect(await page.evaluate(() => window.gatecontrol.tunnel.getStatus())).toMatchObject({ connected: true, blocking: true });
   await expect(dialog).toBeHidden();
+});
+
+test('unblocking does not work: it says so and stays, until the VPN is back', async ({ launchApp, mock }) => {
+  const dir = await setUp(launchApp, mock);
+  fs.writeFileSync(stateFile(dir), blocks());
+  const { app, page } = await again(launchApp, dir, { state: { leftBlocked: true } });
+  const dialog = page.locator('#crash-dialog');
+  await expect(dialog).toBeVisible({ timeout: 30000 });
+  await app.evaluate(() => { globalThis.__gcE2E.killSwitchStuck = 'blocking'; });
+  await page.locator('#crash-free').click();
+  await expect(page.locator('#crash-err')).toBeVisible({ timeout: 20000 });
+  await expect(dialog).toBeVisible();
+  await app.evaluate(() => { globalThis.__gcE2E.killSwitchStuck = null; globalThis.__gcE2E.tunnel = 'works'; });
+  await page.evaluate(() => { window.gatecontrol.tunnel.connect(); });
+  await expect(dialog).toBeHidden({ timeout: 30000 });
 });
 
 // the counter-check: no crash, no such start

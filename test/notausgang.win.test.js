@@ -123,6 +123,16 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     assert.equal(fs.existsSync(path.join(DIR, 'freigegeben.txt')), false);
   });
 
+  it('started again it ends at once with 0 (it takes itself for a second one): it is asked, and not started once more', async () => {
+    block();
+    will('second', 0);
+    const a = app();
+    await sleep(6000);
+    spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
+    assert.ok(await window());
+    assert.deepEqual(starts(), ['-', '--after-crash']);
+  });
+
   it('unblocked: exactly the block of GateControl Community is gone, and the app hears of it', async () => {
     block({ only: [...RULES, 'GateControl_KS_Allow_Loopback'] });
     const before = shut();
