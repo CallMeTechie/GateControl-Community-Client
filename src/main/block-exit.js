@@ -43,7 +43,8 @@ const HIDDEN = (file) => ['-WindowStyle', 'Hidden', ...ARGS(file)];
  * `detached` has no console, and PowerShell ends at once then; everything else Windows ends together with the app.
  */
 function startApart(exe, args, env) {
-  const koffi = require('koffi');
+  // koffi gehört core, nicht dieser App
+  const koffi = require(require.resolve('koffi', { paths: [path.dirname(require.resolve('@gatecontrol/client-core/package.json'))] }));
   const { systemDll } = require('@gatecontrol/client-core/src/utils/windows-paths');
   const k = koffi.load(systemDll('kernel32.dll'));
   const SI = koffi.struct({
