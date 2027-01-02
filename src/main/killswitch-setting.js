@@ -31,7 +31,13 @@ const notice = (wantedOn, blocking) => `ui.killswitch.${wantedOn ? 'onFailed' : 
 async function switchKillSwitch({ enabled, killSwitch, store, log, enable = () => killSwitch.enable(), keepWish = false }) {
   let failed = false;
   const before = store.get(KEY, false) === true;
-  store.set(KEY, enabled);
+  // „on“ is certainly stored, or nothing changes and it is said: after a crash the next start goes by it, and store.set may
+  // write it later (core steady-store.js). „off“ need not wait for the file: until it is there the next start blocks.
+  try { ((enabled && store.sure) || store).set(KEY, enabled); } catch (err) {
+    log.error(`Kill-switch: the setting could not be stored: ${err.message}`);
+    const blocking = killSwitch.enabled === true;
+    return { failed: true, wanted: before, blocking, notice: notice(enabled, blocking) };
+  }
   try {
     if (!enabled) await killSwitch.disable();
     else if (enable) await enable();
