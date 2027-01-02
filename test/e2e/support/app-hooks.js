@@ -119,7 +119,15 @@ function install({ app, env }) {
 
   class FakeKillSwitch {
     // state.leftBlocked: the firewall still blocks, from before the PC was shut down
-    constructor() { this.enabled = state.leftBlocked === true; this.queue = Promise.resolve(); state.killSwitch = this; }
+    constructor() { this.is(state.leftBlocked === true, { kept: true }); this.queue = Promise.resolve(); state.killSwitch = this; }
+    // … and it writes down that it blocks, as the real one: a start after a crash goes by that
+    is(on, { kept = false } = {}) {
+      this.enabled = on;
+      const file = path.join(dir, 'userData', 'killswitch-state.json');
+      if (kept) return;
+      fs.rmSync(file, { force: true });
+      if (on) fs.writeFileSync(file, JSON.stringify({ blocking: true, updatedAt: new Date().toISOString() }), { flag: 'wx', mode: 0o600 });
+    }
     // one order after the other, as the real one
     serial(fn) { const run = this.queue.then(fn); this.queue = run.catch(() => {}); return run; }
     enable() {
@@ -130,8 +138,8 @@ function install({ app, env }) {
         // state.killSwitchSlow: ms it takes; state.killSwitchOpen: it is on and blocks nothing
         if (state.killSwitchSlow) await new Promise((r) => setTimeout(r, state.killSwitchSlow));
         // state.killSwitchRefused = 'open' | 'blocking': it cannot be turned on, and what is so then
-        if (state.killSwitchRefused) { this.enabled = state.killSwitchRefused === 'blocking'; throw new Error('E2E: refused'); }
-        this.enabled = !state.killSwitchOpen;
+        if (state.killSwitchRefused) { this.is(state.killSwitchRefused === 'blocking'); throw new Error('E2E: refused'); }
+        this.is(!state.killSwitchOpen);
       });
     }
     disable() {
@@ -139,11 +147,11 @@ function install({ app, env }) {
         record('killswitch.disable');
         if (state.killSwitchHangs) await new Promise(() => {}); // the firewall does not answer
         // state.killSwitchStuck = 'blocking' | 'open': it cannot be turned off completely, and what is so then
-        if (state.killSwitchStuck) { this.enabled = state.killSwitchStuck === 'blocking'; throw new Error('E2E: stuck'); }
-        this.enabled = false;
+        if (state.killSwitchStuck) { this.is(state.killSwitchStuck === 'blocking'); throw new Error('E2E: stuck'); }
+        this.is(false);
       });
     }
-    async recoverStaleState() { record('killswitch.recover'); const was = this.enabled; this.enabled = false; return was ? 'cleaned' : 'none'; }
+    async recoverStaleState() { record('killswitch.recover'); const was = this.enabled; this.is(false); return was ? 'cleaned' : 'none'; }
     async isActive() { return this.enabled; }
   }
 
@@ -284,6 +292,15 @@ function install({ app, env }) {
   state.dialogAnswers = [];
   state.dialogs = [];
   dialog.showErrorBox = (title, content) => { record('dialog.error', { title, content, blocking: state.killSwitch?.enabled === true }); };
+  // state.askAnswer: the button for a question while the app ends; without one the safe one (cancelId)
+  dialog.showMessageBoxSync = (...args) => {
+    const o = args[args.length - 1];
+    record('dialog.ask', { message: o.message, detail: o.detail, buttons: o.buttons, blocking: state.killSwitch?.enabled === true });
+    return state.askAnswer ?? o.cancelId;
+  };
+  // the app would start itself again: only noted
+  const { app: electronApp } = require('electron');
+  electronApp.relaunch = (o) => { record('app.relaunch', { args: (o && o.args) || [] }); };
   dialog.showMessageBox = async (...args) => {
     if (!state.dialogAnswers.length) return realShowMessageBox(...args);
     const opts = args[args.length - 1] || {};

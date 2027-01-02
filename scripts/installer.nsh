@@ -6,9 +6,11 @@
 ; RDP-Freigaberegel sowie GUID und productName der jeweils ANDEREN
 ; Edition); test/installer-nsh.test.js prueft das.
 !define GC_KS_PREFIX "GateControl_Community_KS"
+!define GC_OTHER_KS_PREFIX "GateControl_Pro_KS"
 !define GC_RDP_RULE "GateControl_Community_RDP_Allow_In_3389"
 !define GC_OTHER_EDITION_GUID "c2dd862a-ec97-546e-8067-c1923aed53b2"
 !define GC_OTHER_EDITION_PRODUCT "GateControl Pro Client"
+!define GC_OTHER_EXIT "GateControl Pro Notausgang\internet-freigeben.ps1"
 ; Eingehende Regel fuer GateDrop (Direktuebertragung im WLAN, TCP 47731,
 ; nur aus dem lokalen Subnetz) - pro Edition eigener Name.
 !define GC_GATEDROP_RULE "GateControl Community GateDrop"
@@ -47,7 +49,10 @@
 ;      "GateControl_Pro_KS_..." oder "GateControl_Community_KS_...".
 ;   2. Nur wenn solche Regeln existierten: fuer jedes Profil mit
 ;      Outbound "Block" die Outbound-Policy auf "Allow" (Windows-Standard)
-;      zuruecksetzen. Der Inbound-Teil bleibt unveraendert.
+;      zuruecksetzen. Der Inbound-Teil bleibt unveraendert. Sperrt auch
+;      der Kill-Switch der anderen Edition (sie ist da, ihre Regeln auch),
+;      bleibt die Policy: Sie gehoert dann auch ihr. Aber nur, wenn sie
+;      einen eigenen Notausgang hat; sonst stuende jemand ohne Ausweg da.
 ;   3. Die Regeln loeschen.
 ;   4. Fallback, falls PowerShell/NetSecurity nicht nutzbar ist: bekannte
 ;      feste Regelnamen per netsh loeschen (netsh "name=" ist ein exakter
@@ -232,8 +237,8 @@
   ; alles andere (auch "error" von nsExec) = Fallback ueber netsh.
   ; Hinweis: "$$" ist in NSIS ein literales "$" fuer PowerShell.
   ${If} $6 == 1
-    ; Nur eigene Regeln
-    nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$env:PSModulePath=$$PSHOME+'\Modules'; $$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' }); if ($$ks.Count -eq 0) { exit 0 }; foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
+    ; Nur eigene Regeln; die Policy bleibt, wenn die andere Edition sperrt und einen Notausgang hat
+    nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$env:PSModulePath=$$PSHOME+'\Modules'; $$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' }); if ($$ks.Count -eq 0) { exit 0 }; $$other = { [IO.File]::Exists([Environment]::GetFolderPath('ProgramFiles')+'\${GC_OTHER_EXIT}') -and @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_OTHER_KS_PREFIX}_*' }).Count -gt 0 }; $$open = { foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } } }; if (-not (& $$other)) { & $$open }; $$ks | Remove-NetFirewallRule; if (-not (& $$other)) { & $$open }; exit 10 } catch { exit 2 }"`
   ${Else}
     ; Eigene Regeln plus Altregeln (andere Edition nicht vorhanden)
     nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$env:PSModulePath=$$PSHOME+'\Modules'; $$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' -or $$_.DisplayName -like 'GateControl_KS_*' }); if ($$ks.Count -eq 0) { exit 0 }; foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
@@ -251,12 +256,22 @@
       !insertmacro GC_NETSH_DELETE_KS_RULES GateControl_KS
     ${EndIf}
 
+    ; Sperrt die andere Edition, bleibt die Policy (feste Regel jedes Kill-Switch: Allow_Loopback)
+    ${If} $6 == 1
+    ${AndIf} ${FileExists} "$PROGRAMFILES64\${GC_OTHER_EXIT}"
+      nsExec::ExecToLog `"$1" advfirewall firewall show rule name=${GC_OTHER_KS_PREFIX}_Allow_Loopback`
+      Pop $3
+      ${If} $3 == 0
+        StrCpy $2 0
+      ${EndIf}
+    ${EndIf}
+
     ${If} $2 == 1
       !insertmacro GC_NETSH_RESTORE_OUTBOUND domain
       !insertmacro GC_NETSH_RESTORE_OUTBOUND private
       !insertmacro GC_NETSH_RESTORE_OUTBOUND public
     ${Else}
-      DetailPrint "GateControl: Keine Kill-Switch-Regeln gefunden, Policy bleibt unveraendert."
+      DetailPrint "GateControl: Keine eigene Sperre allein, Policy bleibt unveraendert."
     ${EndIf}
   ${EndIf}
 
@@ -367,6 +382,45 @@
 ; ====================== Ende GateDrop ===================================
 
 ; ======================================================================
+; Wer hier installiert oder deinstalliert: Die App wird dabei beendet. Was neben ihr laeuft, solange der Kill-Switch sperrt
+; (resources/notausgang/internet-freigeben.ps1), startet sie dann nicht neu, sondern wartet, bis dieser Prozess zu Ende ist.
+; Nummer und Startzeit, weil Windows die Nummer spaeter wieder vergibt. Am Ende der Installation geht der Wert weg.
+; ======================================================================
+!define GC_EXIT_KEY "Software\GateControl Community Notausgang"
+!macro GC_NOTE_INSTALLER
+  Push $0
+  Push $1
+  System::Call 'kernel32::GetCurrentProcessId() i.r0'
+  System::Call 'kernel32::GetProcessTimes(p -1, *l .r1, *l, *l, *l)'
+  WriteRegStr HKLM "${GC_EXIT_KEY}" "Installer" "$0 $1"
+  Pop $1
+  Pop $0
+!macroend
+
+!macro customHeader
+  ; Ohne Fenster gibt es kein .onGUIEnd. Mit Fenster waere es hier zu frueh: Die letzte Seite steht noch.
+  Function .onInstSuccess
+    ${If} ${Silent}
+      DeleteRegKey HKLM "${GC_EXIT_KEY}"
+    ${EndIf}
+  FunctionEnd
+  Function .onGUIEnd
+    DeleteRegKey HKLM "${GC_EXIT_KEY}"
+  FunctionEnd
+!macroend
+
+!macro customInit
+  !insertmacro GC_NOTE_INSTALLER
+!macroend
+
+!macro customUnInit
+  ; Bei einem Update laeuft sie im Installer, und der steht dort schon
+  ${IfNot} ${isUpdated}
+    !insertmacro GC_NOTE_INSTALLER
+  ${EndIf}
+!macroend
+
+; ======================================================================
 ; Ordner fuer heruntergeladene Updates (core utils/admin-dir.js)
 ; Gibt es "${GC_UPDATE_DIR}" schon mit anderen Rechten, nimmt die App
 ; "... 2" bis "... 5". Entfernt wird nur, was so aussieht, wie die App es
@@ -380,6 +434,8 @@
 ; Geoeffnete Kopien, wenn die App unter einem anderen Windows-Konto lief, je
 ; Person ein Ordner "S-1-...". Ausser der App kann dort niemand etwas anlegen.
 !define GC_OPENED_DIR "GateControl Community Dateien"
+; Der Notausgang aus dem Kill-Switch (src/main/block-exit.js), dazu sein Eintrag im Startmenue
+!define GC_EXIT_DIR "GateControl Community Notausgang"
 
 !macro GC_REMOVE_OWN_FOLDERS NAME CONTENT
   Push $0
@@ -489,6 +545,13 @@
     ; Update bleibt er: Der neue Installer laeuft gerade daraus.
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_UPDATE_DIR}" "foreach ($$f in $$d.GetFiles()) { if ('.exe','.part' -contains $$f.Extension) { try { $$f.Delete() } catch { } } }"
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_OPENED_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
+
+    ; Erst jetzt, die Sperre ist schon aufgehoben: der Notausgang und sein Eintrag im Startmenue
+    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_EXIT_DIR}" "foreach ($$f in 'internet-freigeben.ps1','freigegeben.txt','fehler.txt') { [IO.File]::Delete($$d.FullName+'\'+$$f) }; foreach ($$f in $$d.GetFiles('an-*.txt')) { $$f.Delete() }"
+    SetShellVarContext all
+    Delete "$SMPROGRAMS\GateControl Community - Internet freigeben.lnk"
+    Delete "$SMPROGRAMS\GateControl Community - Unblock internet.lnk"
+    DeleteRegKey HKLM "${GC_EXIT_KEY}"
 
     ; URL-Protokoll der Knoepfe in Windows-Benachrichtigungen. Die App
     ; registriert es selbst (setAsDefaultProtocolClient, HKCU); bei einem

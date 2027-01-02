@@ -464,21 +464,24 @@ test.describe('connect and disconnect', () => {
     await expect.poll(() => status(page), { timeout: 15000 }).toMatchObject({ connected: true, blocking: true });
   });
 
-  test('the start fails after the block: lifted, said, ended; the next one shows the window first and then blocks, the one after is as ever', async ({ launchApp, mock }) => {
+  for (const answer of ['free', 'kept']) test(`the start fails after the block: the person decides (${answer}); the next one shows the window first, the one after is as ever`, async ({ launchApp, mock }) => {
     test.setTimeout(120000);
     const one = await up(launchApp, mock, { killSwitch: true });
     await one.app.close();
     const run = async (o, n = one.events().length) => ({ ...await launchApp({ again: one.dir, ...o }), since: () => one.events().slice(n).map((e) => e.type).filter((t) => /^(killswitch|wg\.connect|dialog|app)/.test(t)) });
 
-    const broken = await run({ state: { tunnel: 'works', startFails: true }, window: false });
+    const broken = await run({ state: { tunnel: 'works', startFails: true, ...(answer === 'free' ? { askAnswer: 0 } : {}) }, window: false });
     expect(await broken.exited).toBe(1);
-    expect(broken.since()).toEqual(['killswitch.enable', 'killswitch.recover', 'killswitch.disable', 'dialog.error']);
-    expect(one.events().at(-1)).toMatchObject({ blocking: false, content: expect.stringMatching(/Das Internet ist nicht gesperrt|The internet is not blocked/) });
+    expect(broken.since()).toEqual(['killswitch.enable', 'dialog.ask', ...(answer === 'free' ? ['killswitch.recover', 'killswitch.disable'] : [])]);
+    expect(one.events().findLast((e) => e.type === 'dialog.ask')).toMatchObject({ blocking: true, detail: expect.stringMatching(/bleibt das Internet gesperrt|The internet stays blocked/) });
 
     const next = await run({ state: { tunnel: 'works' } });
     await expect.poll(() => status(next.page), { timeout: 20000 }).toMatchObject({ connected: true, blocking: true });
-    expect(next.since()[0]).toBe('killswitch.recover');
-    expect(await toasts(next.app)).toMatch(/erst jetzt|only blocks now/);
+    // kept: nothing opens in between. Freed: it blocks again once the VPN stands
+    expect(next.since()[0]).toBe(answer === 'free' ? 'killswitch.recover' : 'killswitch.enable');
+    expect(next.since().indexOf('killswitch.disable')).toBe(-1);
+    if (answer === 'kept') expect(await toasts(next.app)).toMatch(/erst jetzt|only blocks now/);
+    else expect(next.since().indexOf('killswitch.enable')).toBeGreaterThan(next.since().indexOf('wg.connect'));
     await next.app.close();
 
     const last = await run({ state: { tunnel: 'works' } });
@@ -487,7 +490,7 @@ test.describe('connect and disconnect', () => {
     expect(await toasts(last.app)).not.toMatch(/erst jetzt|only blocks now/);
   });
 
-  test('the start fails and the policy prescribes the kill switch: it stays blocked, and that is said', async ({ launchApp, mock }) => {
+  test('the start fails and the policy prescribes the kill switch: it stays blocked unless the person unblocks it', async ({ launchApp, mock }) => {
     const one = await up(launchApp, mock);
     mock.setPolicy({ killSwitch: 'required', autoConnect: 'user', autostart: 'user', lockSettings: false, lockServer: false }, 'e2e0000000000061');
     await one.page.evaluate(() => window.gatecontrol.policy.refresh());
@@ -496,18 +499,34 @@ test.describe('connect and disconnect', () => {
       const seen = one.events().length;
       const broken = await launchApp({ again: one.dir, state: { startFails: true }, window: false });
       expect(await broken.exited).toBe(1);
-      expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^killswitch/.test(t))).toEqual(['killswitch.enable']);
-      expect(one.events().at(-1)).toMatchObject({ type: 'dialog.error', blocking: true, content: expect.stringMatching(/vorgeschrieben|required/) });
+      expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|dialog)/.test(t))).toEqual(['killswitch.enable', 'dialog.ask']);
     }
+    const seen = one.events().length;
+    const freed = await launchApp({ again: one.dir, state: { startFails: true, askAnswer: 0 }, window: false });
+    expect(await freed.exited).toBe(1);
+    expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|dialog)/.test(t))).toEqual(['killswitch.enable', 'dialog.ask', 'killswitch.recover', 'killswitch.disable']);
   });
 
-  test('the services do not even start: what a crash left blocked is lifted, and it is said', async ({ launchApp, mock }) => {
+  test('the services do not even start, and nothing says that it blocks: what is left is lifted, and it is said', async ({ launchApp, mock }) => {
     const one = await up(launchApp, mock, { killSwitch: true });
     await one.app.close();
+    fs.rmSync(path.join(one.dir, 'userData', 'killswitch-state.json'), { force: true });
     const seen = one.events().length;
     const broken = await launchApp({ again: one.dir, state: { servicesFail: true }, window: false });
     expect(await broken.exited).toBe(1);
     expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|dialog)/.test(t))).toEqual(['killswitch.recover', 'killswitch.disable', 'dialog.error']);
+  });
+
+  test('the services do not even start, and a crash has left it blocked: the person is asked', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    fs.writeFileSync(path.join(one.dir, 'userData', 'killswitch-state.json'), JSON.stringify({ blocking: true, updatedAt: new Date().toISOString() }));
+    for (const askAnswer of [1, 0]) {
+      const seen = one.events().length;
+      const broken = await launchApp({ again: one.dir, state: { servicesFail: true, askAnswer }, window: false });
+      expect(await broken.exited).toBe(1);
+      expect(one.events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|dialog)/.test(t))).toEqual(['dialog.ask', ...(askAnswer === 0 ? ['killswitch.recover', 'killswitch.disable'] : [])]);
+    }
   });
 
   test('the firewall does not answer at the start: the window comes all the same', async ({ launchApp, mock }) => {

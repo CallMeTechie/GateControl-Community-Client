@@ -133,8 +133,12 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
     assert.match(main, /killSwitch = new KillSwitchControl\(system\.killSwitch\);/);
   });
 
-  it('never references the other edition\'s kill-switch prefix', () => {
-    assert.ok(!resolveDefines(code).includes(OTHER_PREFIX), OTHER_PREFIX + ' im Skript');
+  it('only asks whether the other edition\'s kill-switch rules are there, and never touches them', () => {
+    const uses = resolveDefines(code).split(OTHER_PREFIX).length - 1;
+    // der Define, das Zaehlen per PowerShell, das Nachsehen per netsh - sonst nichts
+    assert.equal(uses, 3);
+    assert.ok(resolveDefines(code).includes(`$$other = { [IO.File]::Exists([Environment]::GetFolderPath('ProgramFiles')+'\\GateControl Pro Notausgang\\internet-freigeben.ps1') -and @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${OTHER_PREFIX}_*' }).Count -gt 0 };`));
+    assert.ok(resolveDefines(code).includes(`show rule name=${OTHER_PREFIX}_Allow_Loopback\``));
     // Auch nicht per Wildcard: das Legacy-Muster passt nicht auf neue Namen
     assert.ok(!(OTHER_PREFIX + '_Allow_API').startsWith(LEGACY_PREFIX + '_'));
     assert.ok(!(OWN_PREFIX + '_Allow_API').startsWith(LEGACY_PREFIX + '_'));
@@ -197,6 +201,16 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
     // Policy zuruecksetzen, bevor die Regeln geloescht werden
     assert.ok(ps.indexOf('Set-NetFirewallProfile') < ps.indexOf('Remove-NetFirewallRule'));
     }
+  });
+
+  it('leaves the policy while the kill switch of the other edition blocks as well', () => {
+    assert.equal(defines.GC_OTHER_KS_PREFIX, OTHER_PREFIX);
+    const guarded = psCommands().filter((ps) => ps.includes(`-like '${OTHER_PREFIX}_*'`));
+    assert.equal(guarded.length, 1);
+    // vor dem Loeschen der eigenen Regeln und danach noch einmal: Wer zuletzt geht, oeffnet
+    assert.match(guarded[0], /if \(-not \(& \$\$other\)\) \{ & \$\$open \}; \$\$ks \| Remove-NetFirewallRule; if \(-not \(& \$\$other\)\) \{ & \$\$open \}; exit 10/);
+    const body = macroBody('GC_CLEANUP_KILLSWITCH_FIREWALL');
+    assert.match(body, /show rule name=\$\{GC_OTHER_KS_PREFIX\}_Allow_Loopback`\s+Pop \$3\s+\$\{If\} \$3 == 0\s+StrCpy \$2 0/);
   });
 
   it('uses this edition\'s RDP allow rule name, derived like the core does', () => {
@@ -325,7 +339,7 @@ describe('NSIS installer script (scripts/installer.nsh)', () => {
   it('removes the folders for updates the app made, only on a real uninstall', () => {
     const body = macroBody('customUnInstall');
     const calls = [...body.matchAll(/!insertmacro GC_REMOVE_OWN_FOLDERS "\$\{(\w+)\}" "([^"]*)"/g)];
-    assert.deepEqual(calls.map((c) => defines[c[1]]), ['GateControl Community Update', 'GateControl Community Dateien']);
+    assert.deepEqual(calls.map((c) => defines[c[1]]), ['GateControl Community Update', 'GateControl Community Dateien', 'GateControl Community Notausgang']);
     assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8').includes("openedDir('GateControl Community Dateien'"));
     const at = calls[0].index;
     const start = body.indexOf('${IfNot} ${isUpdated}');

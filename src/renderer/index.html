@@ -474,6 +474,7 @@
 									<div class="grow">
 										<div class="set-row-title" data-i18n="killswitch.label">Kill-Switch</div>
 										<div class="set-row-desc" data-i18n="killswitch.desc">Blockiert Traffic ohne VPN</div>
+										<div class="set-row-desc" id="killswitch-exit" data-i18n="ui.killswitch.exit"></div>
 									</div>
 									<label class="switch"><input type="checkbox" id="killswitch-toggle" data-i18n-aria="killswitch.label" aria-label="Kill-Switch"><span class="slider"></span></label>
 								</div>
@@ -712,6 +713,24 @@
 		<span class="grow"></span>
 		<span class="mono" id="app-version"></span>
 	</footer>
+
+	<!-- ── Nach einem Absturz: Der Kill-Switch sperrt noch, das VPN steht nicht ── -->
+	<div class="crash-scrim" id="crash-dialog" hidden>
+		<div class="card crash-dlg" role="alertdialog" aria-modal="true" aria-labelledby="crash-title" aria-describedby="crash-text">
+			<div class="crash-box">
+				<div class="crash-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></div>
+				<h2 class="crash-title" id="crash-title" data-i18n="ui.crash.title">Der Kill-Switch sperrt das Internet</h2>
+				<p class="crash-desc" id="crash-text" data-i18n="ui.crash.text"></p>
+				<p class="crash-muted" data-i18n="ui.crash.after"></p>
+				<p class="crash-muted" id="crash-required" data-i18n="ui.crash.required" hidden></p>
+				<p class="crash-err" id="crash-err" role="alert" data-i18n="ui.crash.failed" hidden></p>
+				<div class="crash-actions">
+					<button class="btn btn-sec" id="crash-free" type="button" data-i18n="ui.crash.free">Internet freigeben</button>
+					<button class="btn btn-pri" id="crash-keep" type="button" data-i18n="ui.crash.keep">Gesperrt lassen</button>
+				</div>
+			</div>
+		</div>
+	</div>
 </div>
 
 <script src="update-state.js"></script>

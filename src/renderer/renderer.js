@@ -471,8 +471,39 @@ function updateUI() {
 	renderServices();
 
 	// Portal button visibility
+	showCrash(state);
 	togglePortalBtn();
 }
+
+// Nach einem Absturz: kein VPN, und der Kill-Switch sperrt weiter. „Gesperrt lassen“ gilt bis zum nächsten Start.
+let crashAnswered = false;
+let crashBusy = false; // gerade wird freigegeben: Der Hinweis bleibt, bis klar ist, ob es ging
+function showCrash(state) {
+	const dlg = $('#crash-dialog');
+	if (crashBusy) return;
+	if (!$('#crash-err').hidden) {
+		if (state.blocking && !state.connected) return; // das Freigeben ging nicht, das steht dort
+		$('#crash-err').hidden = true;
+	}
+	const show = state.afterCrash === true && !!state.blocking && !crashAnswered;
+	if (show === !dlg.hidden) return;
+	$('#crash-required').hidden = policyState.policy?.killSwitch !== 'required';
+	dlg.hidden = !show;
+	if (show) $('#crash-keep').focus();
+}
+$('#crash-keep').addEventListener('click', () => { crashAnswered = true; $('#crash-err').hidden = true; $('#crash-dialog').hidden = true; });
+$('#crash-free').addEventListener('click', async () => {
+	const b = $('#crash-free');
+	b.disabled = true;
+	crashBusy = true;
+	const r = await window.gatecontrol.freeInternet().catch(() => null);
+	crashBusy = false;
+	b.disabled = false;
+	$('#crash-err').hidden = !!(r?.ok || r?.late);
+	if (!r?.ok && !r?.late) return; // es sperrt noch: der andere Weg steht im Hinweis
+	crashAnswered = true;
+	$('#crash-dialog').hidden = true;
+});
 
 function updateSideSub() {
 	const ui = uiState();

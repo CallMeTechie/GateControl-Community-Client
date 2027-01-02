@@ -20,6 +20,20 @@
       "failed": "Windows did not open it. Try again.",
       "desktop": "The Windows desktop does not answer yet, for example shortly after signing in. Wait a moment, then try again."
     },
+    "crash": {
+      "title": "The kill switch blocks the internet",
+      "text": "GateControl crashed and has started again, but there is no VPN connection yet. The internet stays blocked so that nothing leaves without the VPN. GateControl keeps trying to connect.",
+      "ended": "GateControl was ended because of an error. The internet stays blocked so that nothing leaves without the VPN.",
+      "after": "If you unblock it, all programs on this PC reach the internet without the VPN. The kill switch blocks again as soon as the VPN is connected the next time.",
+      "menu": "You can also unblock it later in the start menu: “GateControl Community - Unblock internet”.",
+      "required": "Your administrator requires the kill switch. If you unblock the internet, the server is told.",
+      "free": "Unblock internet",
+      "keep": "Keep blocked",
+      "failed": "The internet could not be unblocked. Try “GateControl Community - Unblock internet” in the start menu.",
+      "freed": "The internet is free.",
+      "backTitle": "GateControl is back",
+      "back": "GateControl had crashed. The internet stayed blocked until the VPN was connected again."
+    },
     "start": {
       "failed": "GateControl could not start",
       "again": "Start GateControl again. If the error comes back, ask your administrator for help.",
@@ -37,6 +51,7 @@
       "signInPage": "On a Wi-Fi with a sign-in page: cancel, sign in there, then connect."
     },
     "killswitch": {
+      "exit": "If GateControl crashes, the internet stays blocked. If you cannot get online any more: “GateControl Community - Unblock internet” in the start menu.",
       "idle": "Kill switch on, not blocking now",
       "still": "Kill switch still blocking",
       "afterBoot": "If you shut down the PC while the kill switch and the VPN are on, the internet stays blocked afterwards until you open GateControl. “Start with Windows” prevents that.",

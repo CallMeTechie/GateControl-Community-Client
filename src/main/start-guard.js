@@ -10,8 +10,9 @@
  *   await guard.step(name, fn)        ein Schritt, auf den nicht ohne Ende gewartet wird → 'ok' | 'failed' | 'late' (er läuft weiter)
  *   await guard.must(name, fn)        ohne ihn geht es nicht weiter: wirft, auch wenn er hängt
  *   guard.over()                      das Fenster ist da, oder jemand beendet die App
- *   await guard.fail(err)             es geht nicht weiter: Sperre aufheben, sagen, beenden; einmal
+ *   await guard.fail(err)             es geht nicht weiter: fragen, ob die Sperre aufgehoben wird, oder aufheben; sagen, beenden; einmal
  *
+ * ask(err) → 'free' | 'kept' (die Person hat es entschieden und weiß es) | null (es sperrt nichts)
  * free() → 'free' | 'required' (die Richtlinie schreibt die Sperre vor, sie bleibt); wirft, wenn es nicht ging
  */
 const KEY = 'startUnfinished';
@@ -35,10 +36,11 @@ async function within(ms, fn) {
  * @param {object} o.store
  * @param {object} o.log
  * @param {() => Promise<'free'|'required'>} o.free
+ * @param {(err: Error) => Promise<'free'|'kept'|null>} [o.ask]
  * @param {(what: { err: Error, internet: 'free'|'required'|'unknown' }) => void} o.tell - wartet, bis es gelesen ist
  * @param {() => void} o.end
  */
-function createStartGuard({ store, log, free, tell, end, stepMs = STEP_MS, mustMs = MUST_MS, freeMs = FREE_MS }) {
+function createStartGuard({ store, log, free, ask = async () => null, tell, end, stepMs = STEP_MS, mustMs = MUST_MS, freeMs = FREE_MS }) {
   let over = false;
   let failing = null;
   return {
@@ -71,6 +73,7 @@ function createStartGuard({ store, log, free, tell, end, stepMs = STEP_MS, mustM
       failing = failing || (async () => {
         log.error('Der Start ist gescheitert:', err);
         let internet = 'unknown';
+        try { if (await ask(err)) { end(); return; } } catch (e) { log.error('Die Frage nach der Sperre ging nicht:', e.message); }
         try { internet = await within(freeMs, free); } catch (e) { log.error('Die Sperre ließ sich nicht aufheben:', e.message); }
         try { tell({ err, internet }); } finally { end(); }
       })();
