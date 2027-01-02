@@ -2722,7 +2722,8 @@ dnsView = window.gatecontrol.dnsProtect && window.GCDnsView && $('#dns-protect')
 dnsPages = window.gatecontrol.dnsProtect && window.GCDnsPages && $('#dns-pages')
 	? window.GCDnsPages.mount({ host: $('#dns-pages'), api: window.gatecontrol.dnsProtect, t, state: window.GCDnsState, title: 'card-title', getLocale: () => window.gatecontrol.i18n.getLocale() })
 	: null;
-if (dnsView && currentPage !== 'status') dnsView.hide();
+// the app may start on another page
+if (currentPage !== 'status') { dnsView?.hide(); dnsPages?.hide(); }
 
 clientPolicy.onChange((st) => { onPolicyState(st); });
 clientPolicy.get().then((st) => onPolicyState(st)).catch(() => {});

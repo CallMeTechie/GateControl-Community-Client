@@ -5,6 +5,9 @@
  * device, an address typed in, the pages that are open right now, a child's question and the parents' answer. Nothing
  * of it is shown while the server does not offer it (`pages` null) or the core is older.
  *
+ * At home without the VPN (plugin 1.4.0, `data.home`) the same card asks for the PC to be assigned first, or says why
+ * it does not work there.
+ *
  * What may be done is the server's word (`mode`, `can`); this file only draws it. What was last blocked is asked every
  * 10 s while the page is on screen and kept nowhere but here.
  *
@@ -55,6 +58,8 @@
 		let asking = false;
 
 		const pages = () => (S.snap && S.snap.state === 'available' && S.snap.data ? S.snap.data.pages || null : null);
+		const home = () => (pages() && S.snap.data.home) || null;
+		const H = (k) => t(`dnsProtect.home.${k}`);
 		const local = (ms) => state.onLocalClock(ms, S.snap);
 		const hm = (ms) => new Intl.DateTimeFormat(o.getLocale() === 'en' ? 'en-GB' : 'de-DE', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(local(ms)));
 		const listName = (id) => (id ? T(`lists.${id}`) : '–');
@@ -108,6 +113,18 @@
 			else if (r.page.can === 'no' && !r.page.danger) say(r.page.alwaysBlocked ? T('always_blocked') : t('dnsProtect.error.failed'), 'error');
 			else S.open = { key: `${key}:typed`, typed: true, domain: r.page.domain, peerId, can: r.page.can, for: null, note: r.page.blocked || r.page.danger ? null : T('not_blocked') };
 			render();
+		}
+
+		async function prove() {
+			if (S.busy) return;
+			S.busy = true;
+			render();
+			const r = await Promise.resolve(api.prove()).catch(() => null);
+			S.busy = false;
+			if (r && r.ok) S.snap = r.snapshot || S.snap;
+			else say((r && r.error) || t('dnsProtect.error.failed'), 'error');
+			render();
+			loadRecent();
 		}
 
 		// ── Drawing ──────────────────────────────────────
@@ -164,9 +181,23 @@
 		}
 
 		const runningRow = (g, own) => row(g.domain, (own ? T('row_own', { time: hm(g.until) }) : T('row', { device: g.device, time: hm(g.until) })) + (g.by && !g.byMe ? ` · ${T('by', { name: g.by.name })}` : ''),
-			[g.danger ? tag(T('dangerous'), 'err') : null, el('span', { class: 'mono dnsq-left', 'data-until': g.until, text: leftText(local(g.until), Date.now(), t) }), btn(`end-${g.id}`, T('end'), () => change('end', { id: g.id }, T('ended')))], { 'data-grant': g.id });
+			[g.danger ? tag(T('dangerous'), 'err') : null, el('span', { class: 'mono dnsq-left', 'data-until': g.until, text: leftText(local(g.until), Date.now(), t) }), btn(`end-${g.id}`, T('end'), () => change('end', { id: g.id, home: g.home === true }, T('ended')))], { 'data-grant': g.id });
 
 		const card = (id, kids) => el('section', { class: 'card dnsq', 'data-card': id }, kids);
+
+		/** At home without the VPN, and this PC cannot open pages there (yet). */
+		function homeCard(h) {
+			const box = (head, text) => el('div', { class: 'dnsq-more' }, [el('strong', { text: head }), desc(text)]);
+			const kids = [title(T('title'))];
+			if (h.state === 'unassigned') kids.push(desc(H('need')), box(H('this_pc'), H('not_yours')), el('div', { class: 'dnsq-btns' }, [btn('request', H('request'), () => change('request', {}, null), 'btn-pri')]), desc(H('vpn')));
+			else if (h.state === 'requested') kids.push(box(H('sent_title'), H('sent')), el('div', { class: 'dnsq-btns' }, [btn('withdraw', H('withdraw'), () => change('withdraw', {}, null))]), desc(H('vpn')));
+			else if (h.state === 'prove' && !h.problem) kids.push(desc(H('checking')));
+			else {
+				const why = h.state === 'behind_router' || h.problem === 'behind_router' ? 'router' : h.state === 'gateway_old' ? 'old' : h.state === 'filter_off' ? 'off' : 'unsure';
+				kids.push(desc(H('not_now')), box(H(`${why}_title`), H(why)), h.state === 'prove' ? el('div', { class: 'dnsq-btns' }, [btn('prove', H('retry'), prove)]) : null);
+			}
+			return card('home', kids);
+		}
 
 		function cards(p) {
 			const out = [];
@@ -183,7 +214,9 @@
 				out.push(card('running', [title(T('running')), desc(T('running_hint')), el('ul', { class: 'dnsq-list' }, p.running.map((g) => runningRow(g, true))),
 					S.fresh ? el('p', { class: 'dnsq-tip', role: 'status' }, [el('strong', { text: `${T('reload_title')}.` }), el('span', { text: ` ${T('reload')}` })]) : null]));
 			}
-			if (p.mode || p.reason === 'profile' || p.reason === 'children') {
+			const h = home();
+			if (h && h.state !== 'ready') out.push(homeCard(h));
+			else if (p.mode || p.reason === 'profile' || p.reason === 'children') {
 				const kids = [title(T('title'))];
 				if (!p.mode) kids.push(desc(T(`reasons.${p.reason}`)));
 				else {
