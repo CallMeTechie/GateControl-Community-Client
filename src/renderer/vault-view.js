@@ -394,6 +394,10 @@
 			closeDialog();
 			closeMenu();
 			// the next build only detaches the page: empty what held revealed secrets / the edit form now
+			// (passwords typed on the settings page too)
+			if (refs.setBox) { for (const i of refs.setBox.querySelectorAll('input')) i.value = ''; clear(refs.setBox); }
+			refs.setBox = null;
+			refs.setParts = null;
 			for (const k of ['detail', 'emDetail', 'page']) if (refs[k]) clear(refs[k]);
 			refs.detailKey = null;
 			refs.totpCode = null;
@@ -3769,10 +3773,10 @@
 			renderSettings();
 		}
 
+		/** Drawn again when an answer comes or something is chosen: only what can have changed. The forms below are built once, what is typed there stays. */
 		function renderSettings() {
 			const box = refs.setBox;
 			if (!box || !box.isConnected) return;
-			clear(box);
 			const st = S.status || {};
 			const s = S.settings || { autoLockMinutes: st.autoLockMinutes, choices: VS.AUTO_LOCK };
 			const seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': t('vault.settings.autoLock'), id: 'vault-autolock', style: 'flex-wrap:wrap' });
@@ -3786,7 +3790,20 @@
 					refreshStatus();
 				} } }));
 			}
-			box.appendChild(el('div', { class: 'card vt-card' }, [el('h3', { text: t('vault.settings.autoLock') }), seg, el('span', { class: 'vt-hint', text: t('vault.settings.autoLockHint') }), helloRow(), rememberRow()]));
+			const top = el('div', { class: 'card vt-card' }, [el('h3', { text: t('vault.settings.autoLock') }), seg, el('span', { class: 'vt-hint', text: t('vault.settings.autoLockHint') }), helloRow(), rememberRow()]);
+			const safety = el('div', { class: 'card vt-card' }, [
+				el('h3', { text: t('vault.settings.mySafety') }),
+				safetyEl(st.safetyNumber, 'vault-my-safety'),
+				el('span', { class: 'vt-hint', text: t('vault.settings.mySafetyText') }),
+			]);
+			const old = refs.setParts;
+			refs.setParts = { top, safety };
+			if (old && old.top.parentNode === box) {
+				old.top.replaceWith(top);
+				old.safety.replaceWith(safety);
+				return;
+			}
+			box.appendChild(top);
 
 			// change the master password
 			const cur = pwInput({ id: 'vault-pw-current', 'aria-label': t('vault.settings.currentPw') });
@@ -3846,11 +3863,7 @@
 				el('div', { class: 'vt-form-acts', style: 'max-width:560px' }, [rkGo]),
 			]));
 
-			box.appendChild(el('div', { class: 'card vt-card' }, [
-				el('h3', { text: t('vault.settings.mySafety') }),
-				safetyEl(st.safetyNumber, 'vault-my-safety'),
-				el('span', { class: 'vt-hint', text: t('vault.settings.mySafetyText') }),
-			]));
+			box.appendChild(safety);
 			box.appendChild(el('div', { class: 'card vt-card' }, [
 				el('h3', { text: t('vault.quickInfo.title') }),
 				el('div', { class: 'vt-form-acts', style: 'justify-content:flex-start' }, [el('span', { class: 'vt-kbd', text: t('vault.shortcut') }), el('span', { class: 'vt-desc', text: t('vault.quickInfo.text') })]),

@@ -202,6 +202,53 @@ test.describe('a package without a key', () => {
     vc().unlock(v.srv.accounts.get(3), MASTER);
   });
 
+  test('the settings page: what is typed while its answers are on the way stays', async ({ launchApp, mock }) => {
+    mock.setVault();
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await setupVault(page);
+    // the page asks for the settings and for Windows Hello when it opens: both answers wait here until something is typed
+    await app.evaluate(({ ipcMain }) => {
+      let free;
+      const gate = new Promise((r) => { free = r; });
+      global.gcGate = { free, done: 0, asked: 0 };
+      for (const c of ['vault:settings:get', 'vault:hello:check']) {
+        const f = ipcMain._invokeHandlers.get(c);
+        if (!f) throw new Error(`no handler ${c}`);
+        ipcMain._invokeHandlers.set(c, async (...a) => { global.gcGate.asked++; await gate; try { return await f(...a); } finally { global.gcGate.done++; } });
+      }
+    });
+    await page.locator('#vault-more').click();
+    await page.locator('#vault-menu-settings').click();
+    await expect.poll(() => app.evaluate(() => global.gcGate.asked)).toBe(2);
+    await page.locator('#vault-pw-current').fill('erstes');
+    await page.locator('#vault-newrk-pw').fill(MASTER);
+    await expect(page.locator('#vault-newrk')).toBeEnabled();
+    await app.evaluate(() => global.gcGate.free());
+    await expect.poll(() => app.evaluate(() => global.gcGate.done)).toBe(2);
+    await page.waitForTimeout(500);
+    await expect(page.locator('#vault-pw-current')).toHaveValue('erstes');
+    await expect(page.locator('#vault-newrk-pw')).toHaveValue(MASTER);
+    await expect(page.locator('#vault-newrk-pw')).toBeFocused();
+    // the part above is drawn again when something is chosen there
+    await page.locator('#vault-autolock button[aria-checked="false"]').first().click();
+    await expect(page.locator('#vault-autolock button').first()).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#vault-newrk-pw')).toHaveValue(MASTER);
+    // locked: both are emptied, also in the page that was there
+    const typed = [await page.locator('#vault-pw-current').elementHandle(), await page.locator('#vault-newrk-pw').elementHandle()];
+    await page.evaluate(() => window.gatecontrol.vault.lock());
+    await expect(page.locator('#vault-unlock-pw')).toBeVisible();
+    for (const h of typed) expect(await h.evaluate((n) => n.value)).toBe('');
+    await page.locator('#vault-unlock-pw').fill(MASTER);
+    await page.locator('#vault-unlock').click();
+    await expect(page.locator('#vault-lock')).toBeVisible();
+    await expect(page.locator('#vault-pw-current')).toHaveValue('');
+    await expect(page.locator('#vault-newrk-pw')).toHaveValue('');
+    await page.locator('#vault-newrk-pw').fill(MASTER);
+    await page.locator('#vault-newrk').click();
+    await expect(page.locator('#vault-recovery-key span')).toHaveCount(14);
+  });
+
   test('after a recovery: the new password and recovery key count once the key is kept; a lock before that leaves the old ones', async ({ launchApp, mock }) => {
     const v = mock.setVault();
     const { page } = await launchApp();

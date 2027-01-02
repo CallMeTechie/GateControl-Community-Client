@@ -1330,7 +1330,7 @@
       "partSure": "Das sind meine Einträge",
       "changed": "Inzwischen hat sich etwas geändert. Schließe das Fenster und prüfe neu.",
       "wrongTitle": "Der Schlüssel passt nicht zu deinen Einträgen",
-      "wrongText": "Er öffnet nicht alle Einträge, die auf diesem PC liegen. Die App nimmt ihn deshalb nicht. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid."
+      "wrongText": "Er öffnet keinen der Einträge, die auf diesem PC liegen. Die App nimmt ihn deshalb nicht. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid."
     },
     "members": {
       "title": "Schlüssel von „{{ name }}“ wechseln",

@@ -1330,7 +1330,7 @@
       "partSure": "These are my entries",
       "changed": "Something has changed in the meantime. Close this window and check again.",
       "wrongTitle": "The key does not fit your entries",
-      "wrongText": "It does not open all entries on this PC, so the app does not take it. Do not enter anything new for now and tell the administrator."
+      "wrongText": "It opens none of the entries on this PC, so the app does not take it. Do not enter anything new for now and tell the administrator."
     },
     "members": {
       "title": "Change the key of “{{ name }}”",
