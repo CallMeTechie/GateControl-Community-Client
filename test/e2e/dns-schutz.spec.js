@@ -20,6 +20,7 @@ const coreDir = (() => {
   try { return path.dirname(require.resolve('@gatecontrol/client-core/package.json', { paths: [path.join(__dirname, '..', '..')] })); } catch { return null; }
 })();
 const HAS_CORE = !!coreDir && fs.existsSync(path.join(coreDir, 'src', 'services', 'dns-protect.js'));
+const HAS_PAGES = HAS_CORE && fs.readFileSync(path.join(coreDir, 'src', 'services', 'dns-protect.js'), 'utf8').includes('changePage(');
 
 const CARD = '#dns-protect';
 // where a failed change is told
@@ -356,5 +357,102 @@ test.describe('dns-schutz', () => {
     await expect(card).toBeHidden();
     await expect(launched.page.locator(TOP)).toBeHidden();
     await expect.poll(() => trayDns(launched)).toEqual([]);
+  });
+});
+
+// ─── "Eine Seite geht nicht?" (plugin 1.3.0) ───
+test.describe('one page for a while', () => {
+  test.skip(!HAS_PAGES, 'core without single pages (core.ref before changePage)');
+  const PAGES = '#dns-pages';
+  const at = (page, act) => page.locator(`${PAGES} [data-act="${act}"]`);
+
+  test('an older plugin: nothing; offered: what was last blocked, allow, time left, end', async ({ launchApp, mock }) => {
+    const dns = mock.setDns();
+    const { page } = await open(launchApp, mock);
+    await expect(page.locator(CARD)).toBeVisible();
+    await expect(page.locator(PAGES)).toBeHidden();
+    expect(sent(dns, 'GET', 'pages/recent')).toEqual([]);
+
+    dns.pages = { recent: [{ domain: 'pay.shop.example', list: 'ads', can: 'allow' }, { domain: 'phish.example', list: 'malware', danger: true, can: 'no' }] };
+    await refresh(page);
+    await expect(page.locator(`${PAGES} [data-recent]`)).toHaveCount(2);
+    await at(page, 'recent:phish.example').click();
+    await expect(page.locator(`${PAGES} .dnsq-more`)).toContainText(/Als gefährlich gemeldet|Reported as dangerous/);
+    await expect(at(page, 'danger')).toHaveCount(0);
+    await at(page, 'close').click();
+    await at(page, 'recent:pay.shop.example').click();
+    await at(page, 'for').selectOption('15');
+    await at(page, 'go').click();
+    await expect.poll(() => sent(dns, 'POST', 'pages/allow').map((r) => r.body)).toEqual([{ domain: 'pay.shop.example', for: 15 }]);
+    await expect(page.locator(`${PAGES} [data-recent="pay.shop.example"]`)).toContainText(/erlaubt|allowed/);
+    await expect(at(page, 'recent:pay.shop.example')).toHaveCount(0);
+    await expect(page.locator(`${PAGES} [data-card="running"]`)).toContainText(/noch 15 Minuten|15 minutes left/);
+    await expect(page.locator(CARD)).toHaveAttribute('data-state', 'active');
+    await at(page, 'end-1').click();
+    await expect(page.locator(`${PAGES} [data-card="running"]`)).toHaveCount(0);
+  });
+
+  test('a typed address survives the redraw; a refusal is said in the server\'s words', async ({ launchApp, mock }) => {
+    const dns = mock.setDns();
+    dns.pages = { recent: [], can: 'allow' };
+    const { page } = await open(launchApp, mock);
+    await at(page, 'type-own').fill('https://shop.example/x');
+    await refresh(page);
+    await expect(at(page, 'type-own')).toHaveValue('https://shop.example/x');
+    await expect(at(page, 'type-own')).toBeFocused();
+    await at(page, 'type-own').press('Enter');
+    dns.pages.refuse = { status: 409, code: 'page_limit', error: 'Auf diesem Gerät sind schon zehn Seiten erlaubt.' };
+    await at(page, 'go').click();
+    await expect(page.locator(`${PAGES} [data-msg="error"]`)).toContainText('schon zehn Seiten');
+  });
+
+  test('a child asks and may not pause the protection; a parent answers', async ({ launchApp, mock }) => {
+    const dns = mock.setDns({ may: { reason: 'children' } });
+    dns.pages = { mode: 'ask', recent: [{ domain: 'spiele.example', list: 'ads', can: 'ask' }] };
+    const { page } = await open(launchApp, mock);
+    await expect(page.locator(CARD)).toContainText(/nur deine Eltern|Only your parents/);
+    await at(page, 'recent:spiele.example').click();
+    await expect(at(page, 'for')).toHaveCount(0);
+    await at(page, 'go').click();
+    await expect(page.locator(`${PAGES} [data-card="asks"]`)).toContainText('spiele.example');
+    expect(sent(dns, 'POST', 'pages/allow')).toEqual([]);
+
+    dns.pages = { mode: 'allow', recent: [], inbox: [{ id: 3, domain: 'spiele.example', list: 'ads', state: 'open', at: new Date().toISOString(), expiresAt: null, device: { peerId: 30, name: 'Mias Tablet' }, userId: 5, name: 'Mia', by: null, until: null, can: 'no', danger: true }] };
+    await refresh(page);
+    const q = page.locator(`${PAGES} [data-card="ask-3"]`);
+    await expect(q).toContainText(/Als gefährlich gemeldet|Reported as dangerous/);
+    await expect(at(page, 'yes-3')).toHaveCount(0);
+    dns.pages.inbox = [{ ...dns.pages.inbox[0], can: 'allow', danger: false, list: null }];
+    await refresh(page);
+    await expect(at(page, 'yes-3')).toBeVisible();
+    await expect(q).not.toContainText(/gesperrt durch|blocked by/);
+    await at(page, 'no-3').click();
+    await expect.poll(() => sent(dns, 'POST', 'pages/answer').map((r) => r.body)).toEqual([{ id: 3, allow: false }]);
+    await expect(page.locator(`${PAGES} [data-card="ask-3"]`)).toHaveCount(0);
+  });
+
+  test('what a parent picked holds while the list is drawn again: how long, for which question, for which child', async ({ launchApp, mock }) => {
+    const dns = mock.setDns();
+    const q = (id, name) => ({ id, domain: `seite${id}.example`, list: 'ads', state: 'open', at: new Date().toISOString(), expiresAt: null, device: { peerId: 30 + id, name: `${name}s Tablet` }, userId: id, name, by: null, until: null, can: 'allow', danger: false });
+    const kid = (id, name) => ({ userId: id, name, devices: [{ peerId: 30 + id, name: 'Tablet' }], running: [] });
+    dns.pages = { mode: 'allow', recent: [], inbox: [q(3, 'Mia'), q(4, 'Ben')], children: [kid(3, 'Mia'), kid(4, 'Ben')] };
+    const { page } = await open(launchApp, mock);
+    await at(page, 'for-4').selectOption('15');
+    await at(page, 'child').selectOption('34');
+    await page.evaluate(() => { document.querySelector('#dns-pages [data-act="for-4"]').focus(); document.querySelector('#dns-pages [data-act="for-4"]').id = 'old'; });
+    await refresh(page);
+    await expect(page.locator('#old')).toHaveCount(0); // drawn again
+    await expect(at(page, 'for-4')).toBeFocused();
+    await expect(at(page, 'for-4')).toHaveValue('15');
+    await expect(at(page, 'for-3')).toHaveValue('60');
+    await at(page, 'type-child').fill('shop.example');
+    await at(page, 'check-child').click();
+    await expect(page.locator(`${PAGES} .dnsq-more`)).toContainText('Ben · Tablet');
+    // another child: the answer for the one before is gone
+    await at(page, 'child').selectOption('33');
+    await expect(page.locator(`${PAGES} .dnsq-more`)).toHaveCount(0);
+    await at(page, 'yes-4').click();
+    await expect.poll(() => sent(dns, 'POST', 'pages/answer').map((r) => r.body)).toEqual([{ id: 4, allow: true, for: 15 }]);
+    expect(sent(dns, 'POST', 'pages/check').map((r) => r.body)).toEqual([{ domain: 'shop.example', peerId: 34 }]);
   });
 });
