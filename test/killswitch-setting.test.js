@@ -36,6 +36,18 @@ describe('the person turns the kill switch on or off', () => {
     assert.deepEqual(await switchKillSwitch({ ...off, enabled: false }), { failed: false, wanted: false, blocking: false, notice: null });
   });
 
+  it('the settings file is held: „on“ changes nothing and says so, „off“ works', async () => {
+    const held = { set() { throw new Error('EPERM'); } };
+    const on = setup();
+    on.store.sure = held;
+    assert.deepEqual(await switchKillSwitch({ ...on, enabled: true }), { failed: true, wanted: false, blocking: false, notice: 'ui.killswitch.onFailedOpen' });
+    assert.deepEqual([on.calls, on.wanted()], [[], false]);
+    const off = setup({ wanted: true, enabled: true });
+    off.store.sure = held;
+    assert.equal((await switchKillSwitch({ ...off, enabled: false })).blocking, false);
+    assert.equal(off.wanted(), false);
+  });
+
   it('the setting changes before the firewall does: a connect under way asks for it', async () => {
     for (const enabled of [true, false]) {
       const s = setup({ wanted: !enabled, enabled: !enabled });
