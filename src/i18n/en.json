@@ -41,6 +41,7 @@
       "internet": {
         "free": "The internet is not blocked.",
         "required": "The internet stays blocked, because the kill switch is required.",
+        "other": "GateControl Pro goes on blocking the internet. You can unblock it in the start menu: “GateControl Pro - Unblock internet”.",
         "unknown": "The internet may still be blocked. The next start lifts that."
       }
     },
@@ -55,6 +56,7 @@
       "idle": "Kill switch on, not blocking now",
       "still": "Kill switch still blocking",
       "afterBoot": "If you shut down the PC while the kill switch and the VPN are on, the internet stays blocked afterwards until you open GateControl. “Start with Windows” prevents that.",
+      "otherBlocks": "GateControl Pro goes on blocking the internet. To unblock it, turn off the kill switch there, or use “GateControl Pro - Unblock internet” in the start menu.",
       "offFailedBlocking": "The kill switch could not be turned off and still blocks: nothing gets to the internet without the VPN. Please try again.",
       "offFailedOpen": "The kill switch no longer blocks, the internet is open. A firewall rule could not be deleted; GateControl does that at the next start.",
       "onFailedBlocking": "The kill switch could not be turned on completely, but it already blocks. Turn it off to get to the internet without the VPN.",

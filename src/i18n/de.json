@@ -41,6 +41,7 @@
       "internet": {
         "free": "Das Internet ist nicht gesperrt.",
         "required": "Das Internet bleibt gesperrt, weil der Kill-Switch vorgeschrieben ist.",
+        "other": "GateControl Pro sperrt das Internet weiter. Freigeben kannst du es im Startmenü: „GateControl Pro - Internet freigeben“.",
         "unknown": "Das Internet ist vielleicht noch gesperrt. Der nächste Start hebt das auf."
       }
     },
@@ -55,6 +56,7 @@
       "idle": "Kill-Switch an, sperrt gerade nicht",
       "still": "Kill-Switch sperrt noch",
       "afterBoot": "Fährst du den PC mit Kill-Switch und VPN herunter, bleibt das Internet danach gesperrt, bis du GateControl öffnest. „Mit Windows starten“ verhindert das.",
+      "otherBlocks": "GateControl Pro sperrt das Internet weiter. Zum Freigeben dort den Kill-Switch ausschalten, oder im Startmenü „GateControl Pro - Internet freigeben“.",
       "offFailedBlocking": "Der Kill-Switch ließ sich nicht ausschalten und sperrt weiter: Ohne VPN geht nichts ins Internet. Versuch es noch einmal.",
       "offFailedOpen": "Der Kill-Switch sperrt nicht mehr, das Internet ist frei. Eine Firewall-Regel ließ sich nicht löschen; das holt GateControl beim nächsten Start nach.",
       "onFailedBlocking": "Der Kill-Switch ließ sich nicht richtig einschalten, sperrt aber schon. Schalte ihn aus, um auch ohne VPN ins Internet zu kommen.",

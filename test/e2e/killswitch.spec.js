@@ -51,6 +51,17 @@ test.describe('kill switch', () => {
     });
   }
 
+  test('off, and GateControl Pro goes on blocking: a notification says so and how to unblock it there', async ({ launchApp }) => {
+    const { app, page } = await launchApp();
+    const sw = page.locator('#killswitch-quick');
+    await sw.locator('xpath=..').click();
+    await expect(sw).toBeChecked();
+    await app.evaluate(() => { globalThis.__gcE2E.otherBlocks = true; });
+    await sw.locator('xpath=..').click();
+    await expect(sw).not.toBeChecked();
+    await expect.poll(() => app.evaluate(() => JSON.stringify(globalThis.__gcE2E.toasts || []))).toMatch(/GateControl Pro (sperrt das Internet weiter|goes on blocking)/);
+  });
+
   // on Windows a virus scanner can hold the settings file: here a folder stands in its place, nothing can be written over it
   test('the settings file is held: the app goes on, „on“ does not count, other settings are written later', async ({ launchApp, mock }) => {
     const { app, page, dir } = await launchApp();
