@@ -72,6 +72,7 @@ const { autostartTask, windowsPaths } = require('@gatecontrol/client-core');
 const { createAutostart } = require('./autostart');
 const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
 const { createStartGuard } = require('./start-guard');
+const { rememberSize } = require('./window-size');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 // Schule (plugin gatecontrol-schule): WebUntis timetable (core services/school.js).
@@ -388,11 +389,7 @@ function createWindow() {
 		}
 	});
 
-	mainWindow.on('resize', () => {
-		if (mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
-		const [w, h] = mainWindow.getSize();
-		store.set('app.windowSize', { width: w, height: h });
-	});
+	rememberSize(mainWindow, { store, log });
 
 	mainWindow.on('close', (e) => {
 		if (!app.isQuitting) {
