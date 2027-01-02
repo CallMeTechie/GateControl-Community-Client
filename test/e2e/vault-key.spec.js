@@ -95,6 +95,41 @@ test.describe('a new key of a vault', () => {
     await expect.poll(() => [...srv.items.values()].filter((i) => i.vaultId === id && i.keyRev === 2).length).toBe(2);
   });
 
+  test('Vault: a backup from before a key change — asked once, a change waits until then', async ({ launchApp, mock }) => {
+    const vc = core('utils', 'vault-crypto.js');
+    await vc.ready();
+    const { srv } = mock.setVault();
+    const { page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    const id = await familyVault(page);
+    const backup = structuredClone({ vaults: srv.vaults, items: srv.items });
+    srv.vaults.get(id).needsRekey = true;
+    srv.seq++;
+    await expect.poll(async () => { await page.evaluate(() => window.gatecontrol.vault.sync()); return srv.vaults.get(id).keyRev; }).toBe(2);
+    Object.assign(srv, structuredClone(backup));
+    srv.seq += 1000;
+    await page.evaluate(() => window.gatecontrol.vault.sync());
+    const bar = page.locator('#page-vault .vk-bar');
+    await expect(bar).toContainText('wieder einen früheren Schlüssel');
+    await page.evaluate((vid) => window.gatecontrol.vault.save({ vaultId: vid, data: { type: 'note', title: 'Neu', notes: 'wartet' } }), id);
+    await page.evaluate(() => window.gatecontrol.vault.sync());
+    expect([...srv.items.values()].filter((i) => i.vaultId === id)).toHaveLength(1);
+    await bar.locator('button').click();
+    await expect(dialog(page)).toContainText('Sieh danach nach, wer Mitglied ist.');
+    await expect(dialog(page).locator('input[type="checkbox"]')).not.toBeChecked();
+    await expect(act(page, 2)).toBeDisabled();
+    await shots(page, 'vault-frueher');
+    await act(page, 0).click();
+    await expect(bar).toContainText('niemand weiß warum');
+    await shots(page, 'vault-frueher-niemand');
+    await bar.locator('button').click();
+    await dialog(page).locator('input[type="checkbox"]').check();
+    await act(page, 1).click();
+    await expect(bar).toHaveCount(0);
+    await expect.poll(() => [...srv.items.values()].filter((i) => i.vaultId === id).length).toBe(2);
+  });
+
   test('Vault: a key change only after the members were compared', async ({ launchApp, mock }) => {
     const vc = core('utils', 'vault-crypto.js');
     await vc.ready();
@@ -187,6 +222,65 @@ test.describe('a new key of a vault', () => {
     await shots(page, 'vault-kopie-hinweis');
   });
 
+  test('Vault: changed elsewhere while the form was open — merged, or the person decides', async ({ launchApp, mock }) => {
+    const { srv } = mock.setVault();
+    const { page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    const vaultId = await familyVault(page);
+    const id = await page.evaluate(async (v) => {
+      const api = window.gatecontrol.vault;
+      const r = await api.save({ vaultId: v, data: { type: 'login', title: 'Speicher', fields: { username: 'admin', password: 'Alt-123456' } } });
+      await api.sync();
+      return r.id;
+    }, vaultId);
+    srv.vaults.get(vaultId).members.set(2, { role: 'write', sealedKey: srv.vaults.get(vaultId).members.get(3).sealedKey, pendingKey: null });
+    // somebody else's save: through the same app, then under the other person's name
+    const elsewhere = async (fields) => {
+      await page.evaluate(async ({ id, vaultId, fields }) => {
+        const api = window.gatecontrol.vault;
+        const { entry } = await api.entry(id);
+        await api.save({ id, vaultId, data: { ...entry.data, fields: { ...entry.data.fields, ...fields } } });
+        await api.sync();
+      }, { id, vaultId, fields });
+      const it = srv.items.get(id);
+      Object.assign(it, { updatedBy: 2, device: 'laptop', seq: ++srv.seq });
+      await page.evaluate(() => window.gatecontrol.vault.sync());
+    };
+    const edit = async () => {
+      await page.locator('#vault-list').getByText('Speicher').first().click();
+      await page.locator('#vault-edit').click();
+      await expect(page.locator('#vault-edit-form')).toBeVisible();
+    };
+    const held = () => page.evaluate((i) => window.gatecontrol.vault.entry(i).then((r) => [r.entry.data.title, r.entry.data.fields.password]), id);
+
+    await edit();
+    await elsewhere({ password: 'Von-Anna-1' });
+    await page.locator('#vault-edit-title').fill('Speicher oben');
+    await page.locator('#vault-edit-save').click();
+    await expect(page.locator('.toast, .vt-toast', { hasText: 'Inzwischen geändert und mit drin: Passwort.' })).toBeVisible();
+    await expect.poll(held).toEqual(['Speicher oben', 'Von-Anna-1']);
+
+    await edit();
+    await elsewhere({ password: 'Von-Anna-2' });
+    await page.locator('#vault-edit-password').fill('Von-Marc-2');
+    await page.locator('#vault-edit-save').click();
+    const ask = page.locator('#vault-changed');
+    await expect(ask).toContainText('hat diesen Eintrag geändert, während du ihn bearbeitet hast.');
+    await expect(ask).not.toContainText('Von-Anna-2');
+    await expect.poll(held).toEqual(['Speicher oben', 'Von-Anna-2']);
+    await shots(page, 'vault-geaendert');
+    await ask.locator('#vault-changed-show').click();
+    await expect(ask).toContainText('Von-Anna-2');
+    await expect(ask).toContainText('Von-Marc-2');
+    await act(page, 0).click();
+    await expect(page.locator('#vault-edit-password')).toHaveValue('Von-Marc-2');
+    await page.locator('#vault-edit-save').click();
+    await act(page, 2).click();
+    await expect(page.locator('#vault-list')).toContainText('Speicher oben (Konflikt)');
+    await expect.poll(held).toEqual(['Speicher oben', 'Von-Anna-2']);
+  });
+
   test('Vault: the server has no account any more: the copy stays and is set up again', async ({ launchApp, mock }) => {
     const { srv } = mock.setVault();
     const { page } = await launchApp();
@@ -225,8 +319,12 @@ test.describe('a new key of a vault', () => {
     await expect(act(page, 2)).toBeDisabled();
     await dialog(page).locator('input[type="password"]').fill(MASTER);
     await shots(page, 'vault-konto-fehlt');
-    await act(page, 2).click();
+    // Enter twice: one request
+    const asked = () => srv.calls.filter((c) => c.method === 'POST' && /account$/.test(c.path)).length;
+    const before = asked();
+    await dialog(page).locator('input[type="password"]').evaluate((n) => { for (let i = 0; i < 2; i++) n.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
     await expect(bar).toHaveCount(0);
+    expect(asked() - before).toBe(1);
     expect(srv.accounts.has(3)).toBe(true);
     await expect.poll(() => srv.items.size).toBe(1);
     await expect(page.locator('#page-vault .vk-bar[data-lost]')).toHaveCount(1);

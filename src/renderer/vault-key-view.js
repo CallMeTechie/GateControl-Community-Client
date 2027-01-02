@@ -3,7 +3,8 @@
  * Tresor notebooks).
  *
  *   question()  a key this PC cannot place: who made it? "Schlüssel übernehmen" only after the box was ticked;
- *               "Niemand war es" is remembered, the bar stays red.
+ *               "Niemand war es" is remembered, the bar stays red. check.kind 'earlier': a key from before (a backup was put
+ *               in on the server?); 'personal': the key of the person's own vault is not remembered here any more.
  *   members()   a key change of a shared vault: the safety numbers of the members not compared on this PC yet.
  *   lost()      a vault the server does not list any more: to read, into a new vault, or its copy here goes (own question).
  *   account()   the server does not know this Vault account: set up again from the copy, or the copy goes.
@@ -32,9 +33,10 @@
 	function bar(v, name, t) {
 		if (!v || !v.check) return null;
 		if (v.check === 'members') return { kind: 'members', text: t('vaultKey.bar.members', { name }), button: t('vaultKey.bar.compare') };
+		const earlier = v.checkKind === 'earlier';
 		return v.denied
-			? { kind: 'denied', text: t('vaultKey.bar.denied', { name }), button: t('vaultKey.bar.show') }
-			: { kind: 'key', text: t('vaultKey.bar.key', { name }), button: t('vaultKey.bar.check') };
+			? { kind: 'denied', text: t(earlier ? 'vaultKey.bar.earlierDenied' : 'vaultKey.bar.denied', { name }), button: t('vaultKey.bar.show') }
+			: { kind: 'key', text: t(earlier ? 'vaultKey.bar.earlier' : v.checkKind === 'personal' ? 'vaultKey.bar.personal' : 'vaultKey.bar.key', { name }), button: t('vaultKey.bar.check') };
 	}
 
 	/** "Erzeugen" works once every device was compared and the recovery key is typed (its shape) or a new one picked. */
@@ -122,10 +124,13 @@
 
 		/** Runs fn() with every button off; a failed answer is shown in `err` → the answer. */
 		async function send(d, err, paint, fn, text) {
+			if (d.busy) return null; // (Enter once more)
+			d.busy = true;
 			err.textContent = '';
 			for (const b of Object.values(d.buttons)) b.disabled = true;
 			let r;
 			try { r = await fn(); } catch (e) { r = { ok: false, code: (e && e.code) || 'failed' }; }
+			d.busy = false;
 			for (const b of Object.values(d.buttons)) b.disabled = false;
 			paint();
 			if ((!r || !r.ok) && !(r && r.code === 'cancelled')) err.textContent = (text && text(r)) || o.errorText(r || { ok: false, code: 'failed' });
@@ -133,37 +138,45 @@
 		}
 
 		/**
-		 * check: the answer of keyCheck ({ code, denied }); waits: changes wait on this PC (Vault), else nothing new can be
+		 * check: the answer of keyCheck ({ kind, entries, code, denied }); waits: changes wait on this PC (Vault), else nothing new can be
 		 * saved (Drive, Notizen); confirm({ code, deny }) → { ok }; done(denied).
 		 */
 		function question({ name, check, waits = false, confirm, done }) {
+			const of = check.kind === 'earlier' || check.kind === 'personal' ? check.kind : 'question';
+			// the own vault: the app tried this key on every entry here — none there: another question; it opens some: their titles to look
+			// at; it opens none: not to be accepted
+			const n = check.entries || { total: 0, opens: 0 };
+			const own = of !== 'personal' ? '' : !n.total ? 'empty' : !n.opens ? 'wrong' : n.opens < n.total ? 'part' : 'ask';
+			const wrong = own === 'wrong';
 			let sure = false;
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const answer = async (deny) => {
 				if (!deny && !sure) return;
-				const r = await send(d, err, paint, () => confirm({ code: check.code, deny }), (x) => (x && x.code === 'safety' ? t('vaultKey.question.changed') : ''));
+				const r = await send(d, err, paint, () => confirm({ code: check.code, deny, ...(own ? { entries: n.seen } : {}) }), (x) => (x && x.code === 'safety' ? t(own ? 'vaultKey.personal.changed' : 'vaultKey.question.changed') : ''));
 				if (r && r.ok) { d.close(); if (done) done(deny); }
 			};
 			const d = open({
-				title: t('vaultKey.question.title', { name }),
-				sub: t('vaultKey.question.sub'),
+				title: t(`vaultKey.${of}.title`, { name }),
+				sub: t(`vaultKey.${of}.${of === 'earlier' && !waits ? 'subFiles' : 'sub'}`),
 				body: [
-					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: t('vaultKey.question.askTitle') }), el('span', { text: t(waits ? 'vaultKey.question.askText' : 'vaultKey.question.askTextFiles') })]),
-					tick(t('vaultKey.question.sure'), (on) => { sure = on; paint(); }),
+					el('div', { class: `vt-note ${wrong || own === 'part' ? 'vt-note-warn' : 'vt-note-neutral'}` }, [el('b', { text: t(own ? `vaultKey.personal.${own}Title` : `vaultKey.${of}.askTitle`, n) }), el('span', { text: own === 'part' ? plural('vaultKey.personal.partText', n.total - n.opens) : t(own ? `vaultKey.personal.${own}Text` : waits ? 'vaultKey.question.askText' : 'vaultKey.question.askTextFiles') })]),
+					own === 'part' ? el('ul', { class: 'vk-titles', tabindex: '0' }, (n.titles || []).map((x) => el('li', { text: x || '—' }))) : null,
+					of === 'earlier' ? el('span', { class: 'vt-hint', text: t(waits ? 'vaultKey.earlier.after' : 'vaultKey.earlier.afterFiles') }) : null,
+					wrong ? null : tick(t(own === 'empty' || own === 'part' ? `vaultKey.personal.${own}Sure` : `vaultKey.${of}.sure`), (on) => { sure = on; paint(); }),
 					err,
-				],
+				].filter(Boolean),
 				actions: [
-					...(check.denied ? [] : [{ id: 'deny', label: t('vaultKey.question.nobody'), cls: 'btn-danger vk-left', run: () => answer(true) }]),
+					...(check.denied || of === 'personal' ? [] : [{ id: 'deny', label: t('vaultKey.question.nobody'), cls: 'btn-danger vk-left', run: () => answer(true) }]),
 					{ id: 'later', label: t('vaultKey.later'), cls: 'btn-ghost', run: () => d.close() },
-					{ id: 'ok', label: t('vaultKey.question.ok'), cls: 'btn-pri', run: () => answer(false) },
+					...(wrong ? [] : [{ id: 'ok', label: t('vaultKey.question.ok'), cls: 'btn-pri', run: () => answer(false) }]),
 				],
 			});
-			const paint = () => { d.buttons.ok.disabled = !sure; };
+			const paint = () => { if (d.buttons.ok) d.buttons.ok.disabled = !sure; };
 			paint();
 			return d;
 		}
 
-		/** members: [{ userId, name, safetyNumber }]; confirm(members) → { ok }. */
+		/** members: [{ userId, name, safetyNumber, changed: compared before, and it was another one }]; confirm(members) → { ok }. */
 		function members({ name, members: list, confirm, done }) {
 			const ticked = new Set();
 			const err = el('div', { class: 'vt-err', role: 'alert' });
@@ -174,6 +187,7 @@
 				body: [
 					...list.map((m) => el('div', { class: 'vt-safety-box', 'data-user': m.userId }, [
 						el('div', null, [icon('shield'), el('span', { text: t('vaultKey.members.numberOf', { name: m.name }) })]),
+						m.changed ? el('div', { class: 'vt-err', text: t('vaultKey.members.changed', { name: m.name }) }) : null,
 						number(m.safetyNumber),
 						tick(t('vaultKey.members.same', { name: m.name }), (on) => { if (on) ticked.add(m.userId); else ticked.delete(m.userId); paint(); }),
 					])),

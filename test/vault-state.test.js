@@ -945,3 +945,11 @@ describe('tags (plugin 1.7.0)', () => {
     assert.equal(VS.sharedWith(vaults[0]), 0);
   });
 });
+
+describe('vault-state: changed while the form was open', () => {
+  it('moved to another vault meanwhile: both names, never hidden; a password only on request', () => {
+    const r = { parts: ['vaultId', 'fields.password'], entry: { vaultId: 'b', data: { type: 'login', fields: { password: 'x' } } } };
+    const rows = VS.changedRows(r, { type: 'login', fields: { password: 'y' } }, (k) => `T ${k}`, { vaultId: 'a', vaultName: (id) => ({ a: 'Persönlich', b: 'Familie' }[id]) });
+    assert.deepEqual(rows.map((x) => [x.part, x.label, x.theirs, x.mine, x.secret]), [['vaultId', 'T vault.field.vault', 'Familie', 'Persönlich', false], ['fields.password', 'T vault.field.password', 'x', 'y', true]]);
+  });
+});

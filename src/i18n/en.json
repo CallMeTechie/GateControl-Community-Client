@@ -269,6 +269,42 @@
       "title": "Vault cannot be reached",
       "hint": "Vault cannot be reached. Check the connection to your server."
     },
+    "newRk": {
+      "title": "New recovery key",
+      "text": "If you have lost the current one or someone has seen it.",
+      "button": "Create new key",
+      "note": "It only works once you click “Done”. Until then the old key works.",
+      "saving": "Saving …",
+      "done": "The new recovery key works from now on.",
+      "cancelled": "Nothing changed. The old recovery key still works.",
+      "gone": "The new recovery key was not saved. The old one still works.",
+      "unsure": "It is not clear whether the new recovery key already works. Keep both and create another one later.",
+      "noteRecovered": "It only works once you click “Done”. Until then your old master password and the old key work.",
+      "finish": "Done",
+      "goneRecovered": "Your new master password and the new recovery key were not saved. The old ones still work.",
+      "notYet": "As things stand, the new recovery key does not work. Keep it and the current one, and create another one later.",
+      "notYetRecovered": "As things stand, your new master password and the new recovery key do not work. Keep both keys and create another one later.",
+      "arrived": "The new recovery key did arrive after all and works now. The old one no longer works.",
+      "arrivedRecovered": "Your new master password and the new recovery key did arrive after all and work now. The old ones no longer work.",
+      "unsureRecovered": "It is not clear whether your new master password and the new recovery key already work. Try the new password first. Keep both keys and create another one later."
+    },
+    "damaged": {
+      "title": "Your password is right, but the key stored with it is damaged.",
+      "hello": "Open the vault with Windows Hello. Then enter your password once more and the key is stored again.",
+      "remembered": "Open the vault with the kept sign-in. Then enter your password once more and the key is stored again.",
+      "other": "Enter your recovery key. Or set your master password again on a device that still opens the vault with a fingerprint or Windows Hello.",
+      "keep": "Until then, do not change fingerprint or Windows Hello on any device and do not reinstall the app. Otherwise the key stored there is lost.",
+      "recover": "Enter recovery key",
+      "banner": "Your master password does not open the vault because the stored key is damaged.",
+      "fix": "Fix",
+      "repairTitle": "Store the key again",
+      "repairText": "Enter your current master password. It stays the same, only its key is stored again. Leave Windows Hello and the fingerprint unchanged until then.",
+      "repairButton": "Store again",
+      "done": "Your master password opens the vault again.",
+      "forgetTitle": "Turn off now?",
+      "forgetText": "Your master password does not open the vault right now. Turning this off loses the key stored on this PC. Then only your recovery key or another device helps. Better fix your master password first.",
+      "forgetYes": "Turn off anyway"
+    },
     "err": {
       "offline": "No connection to the server.",
       "generic": "That did not work ({{ code }}).",
@@ -287,6 +323,11 @@
       "noAccount": "This person has not set up Vault yet.",
       "empty": "Nothing to copy.",
       "unsupported": "Not available on this device.",
+      "recoveryDamaged": "Your recovery key is right, but the key stored with it is damaged. Open the vault with your master password or Windows Hello and create a new one in the settings.",
+      "accessDamaged": "The stored access is damaged. Ask the person to set it up for you again.",
+      "keyMismatch": "The open key does not belong to this account. Nothing was changed.",
+      "notDamaged": "Your master password is fine.",
+      "copyHeld": "Another program is using a file of the vault right now, for example the virus scanner. Try again in a moment.",
       "rememberFailed": "The kept sign-in is no longer valid. Unlock with your master password.",
       "conflict": "Changed on another device at the same time. Try again.",
       "invalid": "The input is not valid.",
@@ -303,6 +344,7 @@
       "passwordChanged": "Your master password was changed on another device. Enter the new one.",
       "accountGone": "Your Vault account is missing on the server. Look at the note above first.",
       "accountBack": "Your Vault account is on the server again. The copy on this PC stays.",
+      "changed": "The entry was changed meanwhile. Please look at it again.",
       "importPassword": "This file is encrypted. Enter the password."
     },
     "notice": {
@@ -666,6 +708,13 @@
       "waitLabel": "Waiting time",
       "remove": "Remove",
       "decline": "Decline",
+      "checkBanner": "Please check the emergency access of your trusted people once.",
+      "checkShow": "Show",
+      "checkTitle": "Set up emergency access for {{ name }} again",
+      "checkText": "An error in an older app version may have left the access of {{ name }} unusable. Whether that is so cannot be seen from here. The waiting time stays the same.",
+      "checkNo": "Not needed",
+      "checkGo": "Set up again",
+      "checkDone": "Access for {{ name }} is set up again.",
       "takeBack": "Take back",
       "none": "Nobody yet.",
       "viewTitle": "Vault of {{ name }}",
@@ -1249,6 +1298,9 @@
     "cancel": "Cancel",
     "later": "Later",
     "bar": {
+      "earlier": "The vault “{{ name }}” has an earlier key again. Please check it briefly.",
+      "earlierDenied": "The vault “{{ name }}” has an earlier key again, and nobody knows why. Do not enter anything new for now and tell the administrator.",
+      "personal": "The key of your vault “{{ name }}” is no longer remembered here. Please check it briefly.",
       "key": "The vault “{{ name }}” has a new key. Please check it briefly.",
       "check": "Check",
       "denied": "The vault “{{ name }}” has a key that none of you changed. Do not enter anything new for now and tell the administrator.",
@@ -1267,10 +1319,39 @@
       "ok": "Accept key",
       "changed": "The key has changed once more in the meantime. Close this window and check it again."
     },
+    "earlier": {
+      "title": "Earlier key for “{{ name }}”",
+      "sub": "That is normal when someone has restored an older backup on the server. But whoever has left the vault still knows this key.",
+      "subFiles": "That is normal when someone has restored an older backup on the server. A device you have removed still knows this key.",
+      "askTitle": "Ask whether a backup was restored",
+      "after": "Afterwards look who is a member. After a backup, people you removed can be there again.",
+      "afterFiles": "Afterwards look which devices are approved.",
+      "sure": "I know that a backup was restored"
+    },
+    "personal": {
+      "title": "Check the key for “{{ name }}”",
+      "sub": "Only you have this vault, and its key is never changed. But the app no longer remembers it, for example after a storage error.",
+      "askTitle": "Look whether your entries are there",
+      "askText": "The app has checked: this key opens all entries on this PC. Until you agree, your changes wait on this PC.",
+      "sure": "My entries are there",
+      "emptyTitle": "This vault is empty",
+      "emptyText": "So the app cannot check the key against your entries. If you already had entries here, do not agree and tell the administrator.",
+      "emptySure": "I had no entries here yet",
+      "partTitle": "The key opens {{ opens }} of {{ total }} entries",
+      "partText": {
+        "one": "1 entry cannot be opened, it may be damaged. But it can also be somebody else’s key. If you do not know these titles, do not agree and tell the administrator. Nothing is deleted.",
+        "other": "{{ count }} entries cannot be opened, they may be damaged. But it can also be somebody else’s key. If you do not know these titles, do not agree and tell the administrator. Nothing is deleted."
+      },
+      "partSure": "These are my entries",
+      "changed": "Something has changed in the meantime. Close this window and check again.",
+      "wrongTitle": "The key does not fit your entries",
+      "wrongText": "It opens none of the entries on this PC, so the app does not take it. Do not enter anything new for now and tell the administrator."
+    },
     "members": {
       "title": "Change the key of “{{ name }}”",
       "sub": "Someone has left the vault. Only these people get the new key.",
       "numberOf": "Safety number of {{ name }}",
+      "changed": "This number is different from the last comparison. Ask {{ name }} whether Vault was set up again.",
       "same": "Matches the number on {{ name }}'s device",
       "hint": "On the other device the number is under Vault › Settings. The app asks this only once per person.",
       "ok": "Change key"
@@ -1296,6 +1377,29 @@
         "androidNotYet": "The phone app does not show its number for notes yet. That comes with an update. Change the key only after that."
       }
     }
+  },
+  "vaultChanged": {
+    "title": "Changed meanwhile",
+    "by": "{{who}} changed this entry while you were editing it.",
+    "own": "You changed this entry on “{{device}}” while it was open here.",
+    "some": "This entry was changed while you were editing it.",
+    "trash": "The entry is in the trash by now. You can save your version as a new entry.",
+    "deleted": "The entry was deleted for good meanwhile. You can save your version as a new entry.",
+    "theirs": "Saved now",
+    "yours": "Your input",
+    "show": "Show",
+    "hide": "Hide",
+    "none": "empty",
+    "hint": "With “Use my input” all other changes come together and the other version stays in the history. With “Keep both” the saved entry stays as it is and your version becomes a copy “(conflict)”.",
+    "later": "Keep editing",
+    "mine": "Use my input",
+    "copy": "Keep both",
+    "asNew": "Save as a new entry",
+    "merged": "Saved. Changed meanwhile and included: {{parts}}.",
+    "copied": "Your version is kept as a copy “(conflict)” in the vault “{{vault}}”.",
+    "type": "Type",
+    "fav": "Favourite",
+    "backup": "Backup codes"
   },
   "vaultLost": {
     "bar": {

@@ -48,10 +48,21 @@
 .vt-banner-warn { background: var(--warn-bg); color: var(--warn); }
 .vt-banner-info { background: var(--info-bg); color: var(--info); }
 .vt-banner-err { background: var(--err-bg); color: var(--err); }
+/* changed while the form was open */
+.vt-changed { display: flex; flex-direction: column; gap: 8px; }
+.vt-changed-h, .vt-changed-r { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.vt-changed-h { font-size: 12px; color: var(--muted); }
+.vt-changed-l { font-size: 13px; color: var(--muted); padding-top: 9px; overflow-wrap: anywhere; }
+.vt-changed-v { background: var(--panel2); border-radius: 10px; padding: 8px 12px; font-size: 13px; min-height: 36px; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vt-changed-v.is-none { color: var(--faint); }
+.vt-changed > .btn { align-self: flex-end; }
+@media (max-width: 560px) { .vt-changed-h { display: none; } .vt-changed-r { grid-template-columns: 1fr; gap: 4px; } .vt-changed-l { padding-top: 0; } }
 /* a vault's new key (vault-key-view.js; also over Drive and Notizen) */
 .vk-bar > svg, .vk-bar > .btn { flex-shrink: 0; }
 .vk-scrim { z-index: 60; }
 .vk-left { margin-right: auto; }
+.vk-titles { margin: 0; padding: 8px 12px 8px 28px; max-height: 168px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.vk-titles li { overflow-wrap: anywhere; }
 .vk-rk { font-family: var(--font-mono); }
 .vk-rk[hidden] { display: none; }
 .vk-hint { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }

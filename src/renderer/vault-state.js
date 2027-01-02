@@ -1110,9 +1110,10 @@
 		network: 'vault.err.offline', timeout: 'vault.err.offline', not_configured: 'vault.err.offline', offline: 'vault.err.offline',
 		locked: 'vault.err.locked', wrong_password: 'vault.err.wrongPassword', recovery_key: 'vault.err.recoveryKey',
 		weak_password: 'vault.err.weakPassword', read_only: 'vault.err.readOnly', forbidden: 'vault.err.forbidden',
-		too_large: 'vault.err.tooLarge', last_manager: 'vault.err.lastManager', rekeying: 'vault.err.rekeying', key_check: 'vault.err.keyCheck', password_changed: 'vault.err.passwordChanged', account_gone: 'vault.err.accountGone', account_back: 'vault.err.accountBack', import_password: 'vault.err.importPassword', safety: 'vault.err.safety',
+		too_large: 'vault.err.tooLarge', last_manager: 'vault.err.lastManager', rekeying: 'vault.err.rekeying', key_check: 'vault.err.keyCheck', password_changed: 'vault.err.passwordChanged', account_gone: 'vault.err.accountGone', account_back: 'vault.err.accountBack', changed: 'vault.err.changed', import_password: 'vault.err.importPassword', safety: 'vault.err.safety',
 		limit: 'vault.err.limit', exists: 'vault.err.exists', not_found: 'vault.err.notFound', no_account: 'vault.err.noAccount',
-		empty: 'vault.err.empty', unsupported: 'vault.err.unsupported', remember_failed: 'vault.err.rememberFailed',
+		empty: 'vault.err.empty', unsupported: 'vault.err.unsupported', remember_failed: 'vault.err.rememberFailed', copy_held: 'vault.err.copyHeld', user_key_damaged: 'vault.damaged.title', recovery_key_damaged: 'vault.err.recoveryDamaged',
+		access_damaged: 'vault.err.accessDamaged', key_mismatch: 'vault.err.keyMismatch', not_damaged: 'vault.err.notDamaged', no_recovery_key: 'vault.newRk.gone',
 		not_remembered: 'vault.err.rememberFailed', import_encrypted: 'vault.import.encrypted', import_unknown: 'vault.import.unknown',
 		no_import: 'vault.import.unknown', no_setup: 'vault.err.setupGone', conflict: 'vault.err.conflict', invalid: 'vault.err.invalid',
 		hello_cancelled: 'vault.err.helloCancelled', hello_locked: 'vault.err.helloLocked', hello_failed: 'vault.err.helloFailed',
@@ -1125,6 +1126,48 @@
 		const code = str(res && res.code) || 'failed';
 		const key = ERROR_KEYS[code];
 		return key ? t(key) : t('vault.err.generic', { code });
+	}
+
+	// ── Changed while a form was open (vault:save → 'changed') ─
+
+	// shown as they are; any other field (password, secret, PIN …) and the further fields only on request
+	const OPEN_PARTS = new Set(['vaultId', 'title', 'type', 'fav', 'notes', 'urls', 'apps', 'tags', 'fields.username', 'fields.email', 'fields.ssid', 'fields.security', 'fields.name', 'fields.phone',
+		'fields.address', 'fields.birthday', 'fields.holder', 'fields.expiry', 'fields.service', 'fields.environment', 'fields.scopes', 'fields.envName', 'fields.expires', 'fields.created', 'fields.rotated']);
+	const PART_TEXT = { vaultId: 'vault.field.vault', title: 'vault.field.title', urls: 'vault.field.urls', apps: 'vault.field.apps', notes: 'vault.field.notes', tags: 'vault.field.tags', custom: 'vault.custom.title', match: 'vault.field.match', type: 'vaultChanged.type', fav: 'vaultChanged.fav', backup: 'vaultChanged.backup' };
+
+	/** The name of a part ('title', 'fields.password', …). */
+	function partLabel(part, data, t) {
+		if (PART_TEXT[part]) return t(PART_TEXT[part]);
+		const key = part.replace(/^fields\./, '');
+		if (data && data.type === 'apikey') { const k = apikeyLabel(key, presetOf(data)); const x = t(k); if (x !== k) return x; }
+		const x = t(fieldLabel(key));
+		return x === fieldLabel(key) ? key : x;
+	}
+
+	function partText(part, data, t) {
+		const v = part.startsWith('fields.') ? (data.fields || {})[part.slice(7)] : data[part];
+		if (part === 'type') return t(`vault.type.${str(v)}`);
+		if (part === 'fav') return v === true ? t('vault.field.on') : '';
+		if (part === 'custom') return (Array.isArray(v) ? v : []).map((c) => `${str(c.name)}: ${str(c.value)}`).join('\n');
+		if (part === 'backup') return v && Array.isArray(v.codes) ? v.codes.map((c) => str(c.c)).join('\n') : '';
+		if (Array.isArray(v)) return v.map(str).join('\n');
+		return v === undefined || v === null ? '' : typeof v === 'string' ? v : JSON.stringify(v);
+	}
+
+	/** What was changed on both sides → [{ part, label, theirs, mine, secret }]. `vaultName(id)`, `vaultId`: the vault the form is for. */
+	function changedRows(r, mine, t, { vaultName = () => '', vaultId = null } = {}) {
+		const theirs = (r.entry && r.entry.data) || {};
+		// moved to another vault meanwhile: "Meine Eingabe nehmen" would bring it back, so both names are shown
+		return (r.parts || []).map((part) => (part === 'vaultId' ? { part, label: partLabel(part, mine, t), theirs: vaultName(r.entry && r.entry.vaultId), mine: vaultName(vaultId), secret: false } : { part, label: partLabel(part, mine, t), theirs: partText(part, theirs, t), mine: partText(part, mine, t), secret: !OPEN_PARTS.has(part) }));
+	}
+
+	/** Who changed it: a member of its vault, this person on another device, or not known. */
+	function changedBy(entry, vaults, t) {
+		const e = entry || {};
+		if (e.byMe === true) return e.device ? t('vaultChanged.own', { device: e.device }) : t('vaultChanged.some');
+		const v = (vaults || []).find((x) => x.id === e.vaultId);
+		const m = v && (v.members || []).find((x) => x.userId === e.updatedBy);
+		return m && m.name ? t('vaultChanged.by', { who: m.name }) : t('vaultChanged.some');
 	}
 
 	// ── Windows Hello ────────────────────────────────────────
@@ -1485,7 +1528,7 @@
 		emptyDraft, draftFrom, draftToData, draftError, draftChanged, openableUrl, matchChoice, matchShown, setMatch,
 		exactHost, hostFit, looksLikeAddress,
 		strengthView, masterCheck, recoveryGroups, recoveryComplete,
-		errorText, helloReasonText, helloView, helloSetting, wifiScanView, wifiBars, wifiSecurityLabel, wifiRowSub, applyWifi,
+		errorText, changedRows, changedBy, partLabel, helloReasonText, helloView, helloSetting, wifiScanView, wifiBars, wifiSecurityLabel, wifiRowSub, applyWifi,
 		QR_SOURCES, totpQrInfo, looksLikeUser, totpQrBusy, totpQrView, applyTotpQr,
 		roleLabel, roleHint, writableVaults, candidates, initial,
 		waitText, remainingText, emStatusKey, importChips, importCount, autoLockChoices,
