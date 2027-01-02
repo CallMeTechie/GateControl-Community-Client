@@ -254,6 +254,42 @@
       "title": "Vault ist nicht erreichbar",
       "hint": "Vault ist nicht erreichbar. Prüfe die Verbindung zu deinem Server."
     },
+    "newRk": {
+      "title": "Neuer Wiederherstellungsschlüssel",
+      "text": "Falls du den bisherigen verloren hast oder ihn jemand gesehen hat.",
+      "button": "Neuen Schlüssel erstellen",
+      "note": "Er gilt erst, wenn du auf „Fertig“ klickst. Bis dahin gilt der alte Schlüssel.",
+      "saving": "Wird gespeichert …",
+      "done": "Der neue Wiederherstellungsschlüssel gilt ab jetzt.",
+      "cancelled": "Nichts geändert. Es gilt weiter der alte Wiederherstellungsschlüssel.",
+      "gone": "Der neue Wiederherstellungsschlüssel wurde nicht gespeichert. Es gilt weiter der alte.",
+      "unsure": "Ob der neue Wiederherstellungsschlüssel schon gilt, ist offen. Bewahre beide auf und erstelle später noch einmal einen neuen.",
+      "noteRecovered": "Er gilt erst, wenn du auf „Fertig“ klickst. Bis dahin gelten dein altes Hauptpasswort und der alte Schlüssel.",
+      "finish": "Fertig",
+      "goneRecovered": "Dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel wurden nicht gespeichert. Es gelten weiter die alten.",
+      "notYet": "Nach jetzigem Stand gilt der neue Wiederherstellungsschlüssel nicht. Bewahre ihn und den bisherigen auf und erstelle später noch einmal einen neuen.",
+      "notYetRecovered": "Nach jetzigem Stand gelten dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel nicht. Bewahre beide Schlüssel auf und erstelle später noch einmal einen neuen.",
+      "arrived": "Der neue Wiederherstellungsschlüssel ist doch angekommen und gilt jetzt. Der alte gilt nicht mehr.",
+      "arrivedRecovered": "Dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel sind doch angekommen und gelten jetzt. Die alten gelten nicht mehr.",
+      "unsureRecovered": "Ob dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel schon gelten, ist offen. Probiere zuerst das neue Passwort. Bewahre beide Schlüssel auf und erstelle später noch einmal einen neuen."
+    },
+    "damaged": {
+      "title": "Dein Passwort stimmt, aber der dazu gespeicherte Schlüssel ist beschädigt.",
+      "hello": "Öffne den Vault mit Windows Hello. Danach gibst du dein Passwort noch einmal ein, und der Schlüssel wird neu gespeichert.",
+      "remembered": "Öffne den Vault mit der gespeicherten Anmeldung. Danach gibst du dein Passwort noch einmal ein, und der Schlüssel wird neu gespeichert.",
+      "other": "Gib deinen Wiederherstellungsschlüssel ein. Oder setze dein Hauptpasswort auf einem Gerät neu, das den Vault noch per Fingerabdruck oder Windows Hello öffnet.",
+      "keep": "Stelle bis dahin auf keinem Gerät Fingerabdruck oder Windows Hello um und installiere die App nicht neu. Sonst geht der dort gespeicherte Schlüssel verloren.",
+      "recover": "Wiederherstellungsschlüssel eingeben",
+      "banner": "Dein Hauptpasswort öffnet den Vault nicht, weil der gespeicherte Schlüssel beschädigt ist.",
+      "fix": "Beheben",
+      "repairTitle": "Schlüssel neu speichern",
+      "repairText": "Gib dein jetziges Hauptpasswort ein. Es bleibt gleich, nur der Schlüssel dazu wird neu gespeichert. Lass Windows Hello und den Fingerabdruck bis dahin unverändert.",
+      "repairButton": "Neu speichern",
+      "done": "Dein Hauptpasswort öffnet den Vault wieder.",
+      "forgetTitle": "Jetzt abschalten?",
+      "forgetText": "Dein Hauptpasswort öffnet den Vault gerade nicht. Mit dem Abschalten geht der Schlüssel verloren, der auf diesem PC gespeichert ist. Dann hilft nur noch dein Wiederherstellungsschlüssel oder ein anderes Gerät. Behebe besser zuerst dein Hauptpasswort.",
+      "forgetYes": "Trotzdem abschalten"
+    },
     "err": {
       "offline": "Keine Verbindung zum Server.",
       "generic": "Das hat nicht geklappt ({{ code }}).",
@@ -272,6 +308,11 @@
       "noAccount": "Diese Person hat Vault noch nicht eingerichtet.",
       "empty": "Nichts zum Kopieren.",
       "unsupported": "Auf diesem Gerät nicht verfügbar.",
+      "recoveryDamaged": "Dein Wiederherstellungsschlüssel stimmt, aber der dazu gespeicherte Schlüssel ist beschädigt. Öffne den Vault mit deinem Hauptpasswort oder per Windows Hello und erstelle in den Einstellungen einen neuen.",
+      "accessDamaged": "Der hinterlegte Zugang ist beschädigt. Bitte die Person, ihn für dich neu einzurichten.",
+      "keyMismatch": "Der geöffnete Schlüssel gehört nicht zu diesem Konto. Es wurde nichts geändert.",
+      "notDamaged": "Mit deinem Hauptpasswort ist alles in Ordnung.",
+      "copyHeld": "Ein anderes Programm hält eine Datei des Vaults gerade fest, zum Beispiel der Virenscanner. Versuche es gleich noch einmal.",
       "rememberFailed": "Die gespeicherte Anmeldung gilt nicht mehr. Entsperre mit deinem Hauptpasswort.",
       "conflict": "Gleichzeitig auf einem anderen Gerät geändert. Versuche es noch einmal.",
       "invalid": "Die Eingabe ist nicht gültig.",
@@ -288,6 +329,7 @@
       "passwordChanged": "Dein Hauptpasswort wurde auf einem anderen Gerät geändert. Gib das neue ein.",
       "accountGone": "Auf dem Server fehlt dein Vault-Konto. Sieh dir zuerst den Hinweis oben an.",
       "accountBack": "Dein Vault-Konto ist wieder auf dem Server. Die Kopie auf diesem PC bleibt.",
+      "changed": "Der Eintrag wurde inzwischen geändert. Sieh ihn dir noch einmal an.",
       "importPassword": "Diese Datei ist verschlüsselt. Gib das Passwort ein."
     },
     "notice": {
@@ -651,6 +693,13 @@
       "waitLabel": "Wartezeit",
       "remove": "Entfernen",
       "decline": "Ablehnen",
+      "checkBanner": "Prüfe bitte einmal den Notfallzugriff deiner Vertrauenspersonen.",
+      "checkShow": "Ansehen",
+      "checkTitle": "Notfallzugriff für {{ name }} neu einrichten",
+      "checkText": "Durch einen Fehler in einer älteren App-Version kann der Zugang von {{ name }} unbrauchbar sein. Ob das so ist, lässt sich von hier nicht erkennen. Die Wartezeit bleibt gleich.",
+      "checkNo": "Nicht nötig",
+      "checkGo": "Neu einrichten",
+      "checkDone": "Der Notfallzugriff für {{ name }} ist neu eingerichtet.",
       "takeBack": "Zurücknehmen",
       "none": "Noch niemand.",
       "viewTitle": "Vault von {{ name }}",
@@ -1234,6 +1283,9 @@
     "cancel": "Abbrechen",
     "later": "Später",
     "bar": {
+      "earlier": "Der Tresor „{{ name }}“ hat wieder einen früheren Schlüssel. Bitte kurz prüfen.",
+      "earlierDenied": "Der Tresor „{{ name }}“ hat wieder einen früheren Schlüssel, und niemand weiß warum. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.",
+      "personal": "Der Schlüssel deines Tresors „{{ name }}“ ist hier nicht mehr gemerkt. Bitte kurz prüfen.",
       "key": "Der Tresor „{{ name }}“ hat einen neuen Schlüssel. Bitte kurz prüfen.",
       "check": "Prüfen",
       "denied": "Der Tresor „{{ name }}“ hat einen Schlüssel, den niemand von euch gewechselt hat. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.",
@@ -1252,10 +1304,39 @@
       "ok": "Schlüssel übernehmen",
       "changed": "Der Schlüssel hat sich inzwischen noch einmal geändert. Schließe das Fenster und prüfe ihn neu."
     },
+    "earlier": {
+      "title": "Früherer Schlüssel für „{{ name }}“",
+      "sub": "Das ist normal, wenn jemand auf dem Server eine ältere Sicherung eingespielt hat. Wer den Tresor verlassen hat, kennt diesen Schlüssel aber noch.",
+      "subFiles": "Das ist normal, wenn jemand auf dem Server eine ältere Sicherung eingespielt hat. Ein Gerät, das du entfernt hast, kennt diesen Schlüssel noch.",
+      "askTitle": "Frag nach, ob eine Sicherung eingespielt wurde",
+      "after": "Sieh danach nach, wer Mitglied ist. Nach einer Sicherung können entfernte Personen wieder dabei sein.",
+      "afterFiles": "Sieh danach nach, welche Geräte freigegeben sind.",
+      "sure": "Ich weiß, dass eine Sicherung eingespielt wurde"
+    },
+    "personal": {
+      "title": "Schlüssel für „{{ name }}“ prüfen",
+      "sub": "Nur du hast diesen Tresor, und sein Schlüssel wird nie gewechselt. Die App hat ihn sich aber nicht mehr gemerkt, zum Beispiel nach einem Speicherfehler.",
+      "askTitle": "Sieh nach, ob deine Einträge da sind",
+      "askText": "Die App hat geprüft: Dieser Schlüssel öffnet alle Einträge, die auf diesem PC liegen. Bis du zustimmst, warten deine Änderungen auf diesem PC.",
+      "sure": "Meine Einträge sind da",
+      "emptyTitle": "Dieser Tresor ist leer",
+      "emptyText": "Deshalb kann die App den Schlüssel nicht an deinen Einträgen prüfen. Hattest du hier schon Einträge, stimm nicht zu und sag dem Administrator Bescheid.",
+      "emptySure": "Ich hatte hier noch keine Einträge",
+      "partTitle": "Der Schlüssel öffnet {{ opens }} von {{ total }} Einträgen",
+      "partText": {
+        "one": "1 Eintrag lässt sich nicht öffnen, er ist vielleicht beschädigt. Es kann aber auch ein fremder Schlüssel sein. Kennst du diese Titel nicht, stimm nicht zu und sag dem Administrator Bescheid. Gelöscht wird nichts.",
+        "other": "{{ count }} Einträge lassen sich nicht öffnen, sie sind vielleicht beschädigt. Es kann aber auch ein fremder Schlüssel sein. Kennst du diese Titel nicht, stimm nicht zu und sag dem Administrator Bescheid. Gelöscht wird nichts."
+      },
+      "partSure": "Das sind meine Einträge",
+      "changed": "Inzwischen hat sich etwas geändert. Schließe das Fenster und prüfe neu.",
+      "wrongTitle": "Der Schlüssel passt nicht zu deinen Einträgen",
+      "wrongText": "Er öffnet keinen der Einträge, die auf diesem PC liegen. Die App nimmt ihn deshalb nicht. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid."
+    },
     "members": {
       "title": "Schlüssel von „{{ name }}“ wechseln",
       "sub": "Jemand hat den Tresor verlassen. Den neuen Schlüssel bekommen nur diese Personen.",
       "numberOf": "Sicherheitsnummer von {{ name }}",
+      "changed": "Diese Nummer ist eine andere als beim letzten Vergleich. Frag {{ name }}, ob Vault neu eingerichtet wurde.",
       "same": "Stimmt mit der Nummer auf dem Gerät von {{ name }} überein",
       "hint": "Die Nummer steht auf dem anderen Gerät unter Vault › Einstellungen. Das fragt die App je Person nur einmal.",
       "ok": "Schlüssel wechseln"
@@ -1281,6 +1362,29 @@
         "androidNotYet": "Die App am Handy zeigt ihre Nummer für Notizen noch nicht. Das kommt mit einem Update. Wechsle den Schlüssel erst danach."
       }
     }
+  },
+  "vaultChanged": {
+    "title": "Inzwischen geändert",
+    "by": "{{who}} hat diesen Eintrag geändert, während du ihn bearbeitet hast.",
+    "own": "Du hast diesen Eintrag auf „{{device}}“ geändert, während er hier offen war.",
+    "some": "Dieser Eintrag wurde geändert, während du ihn bearbeitet hast.",
+    "trash": "Der Eintrag liegt inzwischen im Papierkorb. Du kannst deine Fassung als neuen Eintrag sichern.",
+    "deleted": "Der Eintrag wurde inzwischen endgültig gelöscht. Du kannst deine Fassung als neuen Eintrag sichern.",
+    "theirs": "Jetzt gespeichert",
+    "yours": "Deine Eingabe",
+    "show": "Anzeigen",
+    "hide": "Verbergen",
+    "none": "leer",
+    "hint": "Mit „Meine Eingabe nehmen“ kommen alle übrigen Änderungen zusammen, die andere Fassung bleibt im Verlauf. Mit „Beide behalten“ bleibt der gespeicherte Eintrag, wie er ist, und deine Fassung wird eine Kopie „(Konflikt)“.",
+    "later": "Weiter bearbeiten",
+    "mine": "Meine Eingabe nehmen",
+    "copy": "Beide behalten",
+    "asNew": "Als neuen Eintrag sichern",
+    "merged": "Gespeichert. Inzwischen geändert und mit drin: {{parts}}.",
+    "copied": "Deine Fassung liegt als Kopie „(Konflikt)“ im Tresor „{{vault}}“.",
+    "type": "Art",
+    "fav": "Favorit",
+    "backup": "Backup-Codes"
   },
   "vaultLost": {
     "bar": {

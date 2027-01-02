@@ -76,10 +76,38 @@ describe('a new key of a vault (vault-key-view.js)', () => {
     assert.equal(sent.length, 2);
   });
 
+  it('an earlier key after a backup, and the own vault: words of their own, nothing ticked beforehand', async () => {
+    const all = () => scrim().all().map((n) => n.textContent || '');
+    const has = (x) => all().some((v) => v.includes(x));
+    assert.match(KV.bar({ check: 'key', checkKind: 'earlier' }, 'Familie', t).text, /wieder einen früheren Schlüssel\. Bitte/);
+    assert.match(KV.bar({ check: 'key', checkKind: 'earlier', denied: true }, 'Familie', t).text, /niemand weiß warum/);
+    assert.match(KV.bar({ check: 'key', checkKind: 'personal' }, 'Privat', t).text, /nicht mehr gemerkt/);
+    const ask = (kind, waits, entries) => view.question({ name: 'Familie', check: { code: 'c', kind, entries }, waits, confirm: async (x) => { said.push(x); return { ok: true }; } });
+    const said = [];
+    ask('earlier', true);
+    assert.deepEqual([boxes().map((b) => b.checked), has('Sieh danach nach, wer Mitglied ist.'), has('Ein Gerät, das du entfernt hast'), !!btn('deny')], [[false], true, false, true]);
+    ask('earlier', false);
+    assert.deepEqual([has('Sieh danach nach, wer Mitglied ist.'), has('Ein Gerät, das du entfernt hast'), has('welche Geräte freigegeben sind')], [false, true, true]);
+    ask('personal', true, { total: 3, opens: 3 });
+    assert.deepEqual([has('Nur du hast diesen Tresor'), has('Dieser Schlüssel öffnet alle Einträge'), has('Frag'), !!btn('deny'), boxes()[0].checked], [true, true, false, false, false]);
+    ask('personal', true, { total: 0, opens: 0 });
+    assert.deepEqual([has('Dieser Tresor ist leer'), has('Ich hatte hier noch keine Einträge'), has('Meine Einträge sind da'), btn('ok').disabled], [true, true, false, true]);
+    ask('personal', true, { total: 3, opens: 2, titles: ['Bank', 'Router'], seen: 'x' });
+    assert.deepEqual([has('Der Schlüssel öffnet 2 von 3 Einträgen') && has('1 Eintrag lässt sich nicht öffnen'), has('Bank'), has('Router'), has('Das sind meine Einträge'), btn('ok').disabled, !!btn('deny'), boxes()[0].checked], [true, true, true, true, true, false, false]);
+    await tick(boxes()[0]);
+    await btn('ok').fire('click');
+    assert.deepEqual(said, [{ code: 'c', deny: false, entries: 'x' }]);
+    ask('personal', true, { total: 3, opens: 0 });
+    assert.deepEqual([has('passt nicht zu deinen Einträgen'), boxes().length, !!btn('ok'), !!btn('deny'), !!btn('later')], [true, 0, false, false, true]);
+  });
+
   it('the members: every number compared first; a changed one is told', async () => {
     const sent = [];
-    const members = [{ userId: 2, name: 'Alex', safetyNumber: '1 2' }, { userId: 3, name: 'Robin', safetyNumber: '3 4' }];
+    const members = [{ userId: 2, name: 'Alex', safetyNumber: '1 2' }, { userId: 3, name: 'Robin', safetyNumber: '3 4', changed: true }];
     view.members({ name: 'Familie', members, confirm: async (x) => { sent.push(x); return { ok: false, code: 'safety' }; } });
+    const other = scrim().all().map((n) => n.textContent).filter((v) => /^Diese Nummer ist eine andere/.test(v || ''));
+    assert.ok(other.includes('Diese Nummer ist eine andere als beim letzten Vergleich. Frag Robin, ob Vault neu eingerichtet wurde.'));
+    assert.ok(!other.some((v) => v.includes('Alex')));
     assert.deepEqual(boxes().map((b) => b.checked), [false, false]);
     await tick(boxes()[0]);
     await btn('ok').fire('click');
