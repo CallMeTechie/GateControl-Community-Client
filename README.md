@@ -206,6 +206,23 @@ Alle Regeln tragen den Prefix `GateControl_Community_KS_` (der Pro Client nutzt 
 
 **Verbunden heißt gesperrt.** Ist der Kill-Switch eingestellt und sperrt nicht, gilt das Verbinden als gescheitert, und der Tunnel wird wieder geschlossen. Trennen gilt immer: Es beendet auch ein Verbinden oder Neuverbinden, das gerade läuft.
 
+**Stürzt die App ab, bleibt das Internet gesperrt.** GateControl startet sich dann einmal selbst neu und verbindet wieder. Gelingt das nicht, erscheint ein Hinweis mit „Internet freigeben“. Nach dem Freigeben sperrt der Kill-Switch erst wieder, sobald das VPN das nächste Mal steht. Beenden, Trennen und Ausschalten geben das Internet wie immer frei.
+
+Nach dem Abmelden oder Herunterfahren mit eingeschaltetem VPN bleibt das Internet gesperrt, bis GateControl wieder geöffnet wird.
+
+**So kommst du immer wieder ins Internet:**
+
+| Lage | Weg |
+|---|---|
+| GateControl läuft, das VPN steht nicht | „Internet freigeben“ im Hinweis, sonst „Abbrechen“ oder Kill-Switch ausschalten |
+| GateControl startet nicht mehr, auch nach einem Neustart von Windows oder einem gescheiterten Update | Startmenü: „GateControl Community - Internet freigeben“. Windows fragt nach Administratorrechten |
+| Deinstallation | Sie hebt die Sperre zuerst auf |
+| Auch der Eintrag im Startmenü fehlt | Windows-Suche: „Windows Defender Firewall mit erweiterter Sicherheit“ öffnen, rechts „Eigenschaften“, auf den Seiten Domäne, Privat und Öffentlich „Ausgehende Verbindungen“ auf „Zulassen“ stellen |
+
+Der Eintrag im Startmenü ist da, solange der Kill-Switch eingeschaltet ist. Er braucht die App nicht: Ein Skript in `C:\Program Files\GateControl Community Notausgang` läuft mit dem PowerShell von Windows und hebt nur die Sperre von GateControl Community auf. Schreibt der Administrator den Kill-Switch vor, geht es trotzdem, und der Server erfährt davon. Die portable App startet sich nach einem Absturz nicht selbst neu, sie fragt gleich.
+
+Sperrt zugleich der Kill-Switch von GateControl Pro, hebt der Eintrag im Startmenü nur die Sperre von GateControl Community auf. Das Fenster sagt dann, wie du Pro freigibst. Hat deine Fassung von Pro noch keinen solchen Eintrag, geht es dort mit einem zweiten Knopf. Auch beim Deinstallieren von GateControl Community bleibt die Sperre von Pro, wenn Pro einen eigenen Eintrag hat.
+
 **Pro und Community gleichzeitig:** Beide Apps nutzen dieselbe Grundeinstellung der Windows-Firewall. Schaltet die eine ihren Kill-Switch aus, sperrt auch der andere nicht mehr, bis er erneut eingeschaltet wird.
 
 **Eigene Sperre für ausgehende Verbindungen:** Wer sie in der Windows-Firewall selbst eingerichtet hat, bekommt sie nach dem Ausschalten zurück. Ausnahme: Sind beim Einschalten noch Kill-Switch-Regeln der anderen App da, hält GateControl die Sperre für deren Rest und lässt ausgehende Verbindungen danach zu.

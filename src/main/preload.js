@@ -22,6 +22,9 @@ const api = createBridgeApi(ipcRenderer, i18n, { updateReadyChannel: 'update-rea
 // die Karte auf „Übersicht“ und die Tray-Einträge.)
 for (const key of ['drive', 'mail', 'notes', 'cameras', 'familie', 'print', 'places']) delete api[key];
 
+// Nach einem Absturz sperrt der Kill-Switch weiter: der Ausweg → { ok }
+api.freeInternet = () => ipcRenderer.invoke('tunnel:free-internet');
+
 // Kurze Geräte-ID (erste 8 Hex des Machine-Fingerprints) oder null.
 api.getDeviceId = () => ipcRenderer.invoke('app:device-id');
 

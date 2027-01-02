@@ -20,6 +20,20 @@
       "failed": "Windows hat das nicht geöffnet. Versuch es noch einmal.",
       "desktop": "Der Desktop von Windows antwortet noch nicht, zum Beispiel kurz nach dem Anmelden. Warte einen Moment und versuch es dann noch einmal."
     },
+    "crash": {
+      "title": "Der Kill-Switch sperrt das Internet",
+      "text": "GateControl ist abgestürzt und neu gestartet, hat aber noch keine VPN-Verbindung. Damit nichts ohne VPN hinausgeht, bleibt das Internet gesperrt. GateControl versucht weiter, sich zu verbinden.",
+      "ended": "GateControl wurde wegen eines Fehlers beendet. Damit nichts ohne VPN hinausgeht, bleibt das Internet gesperrt.",
+      "after": "Gibst du es frei, kommen alle Programme auf diesem PC ohne VPN ins Internet. Der Kill-Switch sperrt wieder, sobald das VPN das nächste Mal steht.",
+      "menu": "Freigeben kannst du es auch später im Startmenü: „GateControl Community - Internet freigeben“.",
+      "required": "Dein Administrator schreibt den Kill-Switch vor. Gibst du das Internet frei, erfährt es der Server.",
+      "free": "Internet freigeben",
+      "keep": "Gesperrt lassen",
+      "failed": "Das Internet ließ sich nicht freigeben. Versuch es im Startmenü mit „GateControl Community - Internet freigeben“.",
+      "freed": "Das Internet ist frei.",
+      "backTitle": "GateControl ist wieder da",
+      "back": "GateControl war abgestürzt. Das Internet blieb gesperrt, bis das VPN wieder stand."
+    },
     "start": {
       "failed": "GateControl konnte nicht starten",
       "again": "Starte GateControl noch einmal. Kommt der Fehler wieder, hilft dir dein Administrator.",
@@ -37,6 +51,7 @@
       "signInPage": "Im WLAN mit Anmeldeseite: abbrechen, dort anmelden, dann verbinden."
     },
     "killswitch": {
+      "exit": "Stürzt GateControl ab, bleibt das Internet gesperrt. Kommst du nicht mehr hinein: im Startmenü „GateControl Community - Internet freigeben“.",
       "idle": "Kill-Switch an, sperrt gerade nicht",
       "still": "Kill-Switch sperrt noch",
       "afterBoot": "Fährst du den PC mit Kill-Switch und VPN herunter, bleibt das Internet danach gesperrt, bis du GateControl öffnest. „Mit Windows starten“ verhindert das.",

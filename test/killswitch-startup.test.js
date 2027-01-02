@@ -19,7 +19,7 @@ describe('main.js kill-switch wiring', () => {
 	});
 
 	it('runs the startup recovery', () => {
-		assert.match(main, /if \(!blocked\) await startGuard\.step\('[^']+', \(\) => recoverKillSwitch\(\{ killSwitch, store, wgService, log \}\)\)/);
+		assert.match(main, /if \(!blocked && !crashBack\) await startGuard\.step\('[^']+', \(\) => recoverKillSwitch\(\{ killSwitch, store, wgService, log \}\)\)/);
 	});
 
 	it('no longer keeps stale rules at startup', () => {
