@@ -127,4 +127,154 @@ test.describe('a new key of a vault', () => {
     await expect(bar).toHaveCount(0);
     await expect.poll(() => [v.keyRev, v.needsRekey]).toEqual([2, false]);
   });
+
+  test('Vault: a vault missing on the server stays here, then goes into a new one; the copy of another only after a box', async ({ launchApp, mock }) => {
+    const { srv } = mock.setVault();
+    srv.ended = new Map(); // (plugin 1.8.2: the server says which vaults ended — not these)
+    const { page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    const id = await familyVault(page);
+    const second = await page.evaluate(async () => {
+      const v = window.gatecontrol.vault;
+      const r = await v.createVault('Werkstatt');
+      await v.save({ vaultId: r.vault.id, data: { type: 'note', title: 'Bohrer', notes: 'Regal' } });
+      await v.sync();
+      return r.vault.id;
+    });
+    for (const x of [id, second]) { srv.vaults.delete(x); for (const [k, i] of srv.items) if (i.vaultId === x) srv.items.delete(k); }
+    srv.seq++;
+    await page.evaluate(() => window.gatecontrol.vault.sync());
+    const bar = (name) => page.locator('#page-vault .vk-bar[data-lost]').filter({ hasText: name });
+    await expect(bar('Familie')).toHaveAttribute('data-lost', 'missing');
+    await expect(page.locator('#vault-list')).toContainText('Router');
+    await bar('Familie').locator('button').click();
+    await expect(dialog(page)).toContainText('1 Eintrag');
+    await shots(page, 'vault-fehlt');
+    await act(page, 2).click();
+    await expect(bar('Familie')).toHaveCount(0);
+    await expect.poll(() => [...srv.vaults.values()].filter((v) => v.kind === 'shared').length).toBe(1);
+    await expect.poll(() => srv.items.size).toBe(1);
+    await expect(page.locator('#vault-list')).toContainText('Router');
+    await bar('Werkstatt').locator('button').click();
+    await act(page, 0).click();
+    await expect(dialog(page).locator('input[type="checkbox"]')).not.toBeChecked();
+    await expect(act(page, 1)).toBeDisabled();
+    await shots(page, 'vault-fehlt-entfernen');
+    await dialog(page).locator('input[type="checkbox"]').check();
+    await act(page, 1).click();
+    await expect(bar('Werkstatt')).toHaveCount(0);
+    await expect(page.locator('#vault-list')).not.toContainText('Bohrer');
+  });
+
+  test('Vault: writing not allowed any more: the change is a copy in the own vault, the hint names it', async ({ launchApp, mock }) => {
+    const { srv } = mock.setVault();
+    const { page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    const id = await familyVault(page);
+    for (const m of srv.vaults.get(id).members.values()) m.role = 'read';
+    await page.evaluate(async (vaultId) => {
+      const v = window.gatecontrol.vault;
+      await v.save({ vaultId, data: { type: 'note', title: 'Gartentor', notes: 'links' } });
+      await v.sync();
+      await v.sync();
+    }, id);
+    const hint = page.locator('#page-vault .vt-banner', { hasText: 'darfst du nicht mehr schreiben' });
+    await expect(hint).toHaveCount(1);
+    await expect(hint).toContainText('In „Familie“ darfst du nicht mehr schreiben. Deine Änderung liegt als Kopie „(Konflikt)“ im Tresor „Persönlich“.');
+    await expect(page.locator('#vault-list')).toContainText('Gartentor (Konflikt)');
+    await shots(page, 'vault-kopie-hinweis');
+  });
+
+  test('Vault: the server has no account any more: the copy stays and is set up again', async ({ launchApp, mock }) => {
+    const { srv } = mock.setVault();
+    const { page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    await familyVault(page);
+    await page.evaluate(async () => {
+      const v = window.gatecontrol.vault;
+      const p = (await v.vaults()).vaults.find((x) => x.personal);
+      await v.save({ vaultId: p.id, data: { type: 'note', title: 'Eigenes', notes: 'geheim' } });
+      await v.sync();
+    });
+    // gone, and there again while the question about the copy is open: the dialog closes, the copy stays
+    const acc = new Map(srv.accounts);
+    srv.accounts.clear();
+    await page.evaluate(() => window.gatecontrol.vault.sync());
+    const bar = page.locator('#page-vault .vk-bar[data-gone]');
+    await bar.locator('button').click();
+    await act(page, 0).click();
+    await expect(dialog(page)).toContainText('Kopie auf diesem PC entfernen');
+    for (const [k, v] of acc) srv.accounts.set(k, v);
+    await page.evaluate(() => window.gatecontrol.vault.sync());
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('.vt-toast', { hasText: 'wieder auf dem Server' })).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator('#vault-list')).toContainText('Eigenes');
+    srv.accounts.clear(); srv.vaults.clear(); srv.items.clear();
+    await page.evaluate(() => window.gatecontrol.vault.sync());
+    await expect(bar).toHaveAttribute('data-gone', 'none');
+    await expect(page.locator('#vault-list')).toContainText('Eigenes');
+    // locked and opened again with the same password
+    await page.evaluate(() => window.gatecontrol.vault.lock());
+    await page.evaluate((pw) => window.gatecontrol.vault.unlock(pw), MASTER);
+    await expect(page.locator('#vault-list')).toContainText('Eigenes');
+    await bar.locator('button').click();
+    await expect(act(page, 2)).toBeDisabled();
+    await dialog(page).locator('input[type="password"]').fill(MASTER);
+    await shots(page, 'vault-konto-fehlt');
+    await act(page, 2).click();
+    await expect(bar).toHaveCount(0);
+    expect(srv.accounts.has(3)).toBe(true);
+    await expect.poll(() => srv.items.size).toBe(1);
+    await expect(page.locator('#page-vault .vk-bar[data-lost]')).toHaveCount(1);
+  });
+
+  test('Vault: another account on the server: the entries saved encrypted, read into the new one', async ({ launchApp, mock }, testInfo) => {
+    const vc = core('utils', 'vault-crypto.js');
+    await vc.ready();
+    const { srv } = mock.setVault();
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    await familyVault(page);
+    const NEW = 'Ganz-anderes-Passwort-9';
+    const made = vc.createAccount(NEW, 'Persönlich', { m: 19456, t: 2 });
+    srv.accounts.clear(); srv.vaults.clear(); srv.items.clear();
+    await srv.transport(3, 'x')._call('POST', '/api/v1/client/plugins/gatecontrol-vault/api/account', { body: made.body });
+    await page.evaluate(() => window.gatecontrol.vault.sync());
+    const bar = page.locator('#page-vault .vk-bar[data-gone="other"]');
+    await expect(bar).toBeVisible();
+    await bar.locator('button').click();
+    await shots(page, 'vault-anderes-konto');
+    await act(page, 2).click();
+    await expect(act(page, 1)).toBeDisabled();
+    const file = testInfo.outputPath('sicherung.gcvault');
+    await app.evaluate(({ dialog: d }, f) => { d.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, file);
+    await dialog(page).locator('input[type="password"]').fill('falsch');
+    await act(page, 1).click();
+    await expect(dialog(page).locator('.vt-err')).not.toBeEmpty();
+    await dialog(page).locator('input[type="password"]').fill(MASTER);
+    await shots(page, 'vault-sichern');
+    await act(page, 1).click();
+    await expect.poll(() => fs.existsSync(file)).toBe(true);
+    expect(fs.readFileSync(file, 'utf8')).not.toMatch(/Router|im Flur/);
+    // back in the first dialog: now the copy goes, after its own box
+    await expect(act(page, 0)).toHaveText('Kopie entfernen');
+    await act(page, 0).click();
+    await expect(act(page, 1)).toBeDisabled();
+    await dialog(page).locator('input[type="checkbox"]').check();
+    await act(page, 1).click();
+    await expect.poll(() => page.evaluate(() => window.gatecontrol.vault.status().then((s) => [s.unlocked, s.gone]))).toEqual([false, null]);
+    await page.evaluate((pw) => window.gatecontrol.vault.unlock(pw), NEW);
+    await expect(page.locator('#vault-list')).toBeVisible();
+    await page.locator('#vault-more').click();
+    await page.locator('.vt-menu button', { hasText: 'Importieren' }).click();
+    await page.locator('#vault-import-file').setInputFiles(file);
+    await page.locator('#vault-import-password').fill(MASTER);
+    await page.locator('#vault-import-open').click();
+    await expect(page.locator('#vault-import-preview')).toContainText('Router');
+  });
 });

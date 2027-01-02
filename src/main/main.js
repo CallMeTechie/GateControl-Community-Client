@@ -1151,6 +1151,9 @@ async function initServices() {
 		powerMonitor,
 		hello: windowsHello ? windowsHello.createWindowsHello({ log }) : null,
 		helloName: 'GateControl Community Vault',
+		// „Verschlüsselt sichern …“: the Save dialog
+		dialog,
+		getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
 		log,
 	}) : null;
 	vaultQuick = vault && setupVaultQuick ? setupVaultQuick({

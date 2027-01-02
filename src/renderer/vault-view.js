@@ -306,7 +306,7 @@
 		let keyView = null;
 		let dlg = null;
 		/** A modal dialog: { title, sub?, body: [nodes], actions: [{ label, cls, run, id? }] } → { close, el, buttons }. */
-		function dialog({ title, sub, body, actions, onClose }) {
+		function dialog({ title, sub, body, actions, onClose, gone }) {
 			closeDialog();
 			const buttons = {};
 			const box = el('div', { class: 'card vt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
@@ -329,7 +329,7 @@
 			const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeDialog(); } };
 			document.addEventListener('keydown', esc, true);
 			rootEl.appendChild(scrim);
-			dlg = { scrim, esc, onClose };
+			dlg = { scrim, esc, onClose, gone };
 			const focus = box.querySelector('input, select, textarea, [role="option"]:not([disabled]), .vt-dlg-actions .btn-pri') || box.querySelector('button');
 			if (focus) setTimeout(() => focus.focus(), 0);
 			return { close: closeDialog, el: box, buttons };
@@ -403,6 +403,8 @@
 		function setStatus(st) {
 			const was = S.status;
 			S.status = st;
+			// a dialog about the missing account: the server's answer is another one now, what it says does not hold any more
+			if (dlg && dlg.gone && dlg.gone !== st.gone) { closeDialog(); if (!st.gone && !restoring) toast(t('vault.err.accountBack'), 'info'); }
 			if (typeof o.onStatus === 'function') { try { o.onStatus(st); } catch { /* app */ } }
 			if (was && was.unlocked && !st.unlocked) wipe();
 			if (!st.unlocked) S.dataRev = null;
@@ -1149,14 +1151,20 @@
 			const st = S.status || {};
 			for (const n of st.notices || []) {
 				const key = `vault.notice.${['conflict', 'limit', 'refused'].includes(n.code) ? n.code : 'refused'}`;
+				// a copy was made: in which vault it is (moved out of a vault that is read-only now: from and into are the same)
+				const where = (id) => names().get(id) || t('vault.notice.otherVault');
+				const why = n.why !== 'read_only' ? 'kept_deleted' : n.from === n.into ? 'kept_moved' : 'kept_read_only';
+				const text = n.code === 'kept' ? t(`vault.notice.${why}`, { from: where(n.from), into: where(n.into) }) : t(key);
 				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status' }, [
-					icon('alert', 16), el('span', { text: t(key) }),
+					icon('alert', 16), el('span', { text }),
 					btn('btn-ghost btn-sm', t('vault.notice.dismiss'), () => call(api.clearNotices).then(refreshStatus)),
 				]));
 			}
 			// a vault's new key this PC cannot place, or a key change whose members are still to be compared
 			if (KV && !keyView) keyView = KV.create({ t, host: rootEl, open: dialog, errorText: (r) => VS.errorText(r, t) });
+			if (keyView && st.gone) refs.banners.appendChild(keyView.accountBar(st.gone, accountDialog));
 			for (const v of keyView ? S.vaults : []) {
+				if (v.lost) { refs.banners.appendChild(keyView.lostBar(v, names().get(v.id), () => lostDialog(v))); continue; }
 				const b = keyView.bar(v, names().get(v.id), () => keyDialog(v));
 				if (b) refs.banners.appendChild(b);
 			}
@@ -1189,6 +1197,27 @@
 			if (c.check === 'key') keyView.question({ name, check: c, waits: true, confirm: (x) => call(api.confirmKeys, v.id, x), done });
 			else if (c.check === 'members') keyView.members({ name, members: c.members, confirm: (members) => call(api.confirmKeys, v.id, { members }), done });
 			else done();
+		}
+
+		/** „Ansehen“: the server does not know this account (status().gone). */
+		let restoring = false; // (set up again from here: its own message follows)
+		function accountDialog() {
+			const gone = S.status && S.status.gone;
+			if (!gone) return;
+			keyView.account({
+				gone, count: S.entries.length,
+				restore: async (pw) => { restoring = true; try { return await call(api.accountRestore, pw); } finally { restoring = false; } }, save: (pw) => call(api.exportEncrypted, pw), remove: () => call(api.copyDrop, true),
+				done: (what, text) => { if (what === 'restored') toast(t('vaultAccount.restored'), 'success'); if (what === 'saved') toast(text, 'success'); refreshStatus(); },
+			});
+		}
+
+		/** „Ansehen“ / „Fortsetzen“ of a vault the server does not list any more. */
+		async function lostDialog(v) {
+			const name = names().get(v.id);
+			const take = () => call(api.lostTake, v.id);
+			const done = (what) => { if (what === 'taken') toast(t('vaultLost.taken', { name }), 'success'); if (S.filter === v.id) S.filter = null; loadData(); };
+			if (v.lost.taking) { const r = await take(); if (!r.ok) fail(r); else done('taken'); return; }
+			keyView.lost({ name, count: v.count, lost: v.lost, take, remove: () => call(api.lostRemove, v.id, true), done });
 		}
 
 		function renderChips() {
@@ -3011,7 +3040,7 @@
 			const me = S.status && S.status.myUserId;
 			const head = [];
 			if (v.canManage) head.push(btn('btn-sec btn-sm', t('vault.rename'), () => nameDialog(t('vault.vaults.renameTitle'), name, t('vault.save'), (n) => call(api.renameVault, v.id, n))));
-			if (!v.personal) head.push(btn('btn-ghost btn-sm', t('vault.share.leave'), async () => {
+			if (!v.personal && !v.lost) head.push(btn('btn-ghost btn-sm', t('vault.share.leave'), async () => {
 				if (!(await confirm(t('vault.share.leaveConfirm', { name }), t('vault.share.leave'), true))) return;
 				const r = await call(api.removeMember, v.id, me);
 				if (!r.ok) fail(r); else setSub('vaults');
@@ -3351,7 +3380,7 @@
 			const keep = ae && ae.id === 'vault-import-extra' && box.contains(ae) ? { start: ae.selectionStart, end: ae.selectionEnd } : null;
 			clear(box);
 			const imp = S.imp;
-			const file = el('input', { type: 'file', accept: '.json,.csv,text/csv,application/json', id: 'vault-import-file', hidden: true, on: { change: (e) => readFile(e.target.files && e.target.files[0]) } });
+			const file = el('input', { type: 'file', accept: '.json,.csv,.gcvault,text/csv,application/json', id: 'vault-import-file', hidden: true, on: { change: (e) => readFile(e.target.files && e.target.files[0]) } });
 			const pick = btn(imp && imp.res ? 'btn-sec btn-sm' : 'btn-pri', [icon('upload', 15), el('span', { text: t(imp && imp.res ? 'vault.import.other' : 'vault.import.pick') })], () => file.click(), { id: 'vault-import-pick' });
 			box.appendChild(el('div', { class: 'card vt-card' }, [
 				el('h3', { text: t('vault.import.from') }),
@@ -3361,6 +3390,17 @@
 			]));
 			if (imp && imp.busy) box.appendChild(el('div', { class: 'vt-empty', text: t(imp.busy) }));
 			if (imp && imp.error) box.appendChild(el('div', { class: 'vt-note vt-note-err', role: 'alert', text: imp.error }));
+			if (imp && imp.ask && !imp.busy) {
+				const pw = el('input', { class: 'inp', type: 'password', id: 'vault-import-password', autocomplete: 'off', on: { keydown: (e) => { if (e.key === 'Enter') openIt(); } } });
+				const openIt = () => { if (!pw.value) return; imp.password = pw.value; imp.ask = false; parse(); };
+				box.appendChild(el('div', { class: 'card vt-card' }, [
+					el('h3', { text: t('vaultExport.importTitle') }),
+					el('div', { class: 'field' }, [el('label', { for: 'vault-import-password', text: t('vaultExport.importText') }), pw]),
+					imp.askErr ? el('div', { class: 'vt-err', role: 'alert', text: imp.askErr }) : null,
+					el('div', { class: 'vt-form-acts' }, [btn('btn-pri', t('vaultExport.importGo'), openIt, { id: 'vault-import-open' })]),
+				]));
+				setTimeout(() => pw.focus(), 0);
+			}
 			if (imp && imp.res && !imp.busy) {
 				const res = imp.res;
 				const n = VS.importCount(res);
@@ -3483,9 +3523,18 @@
 			imp.busy = 'vault.import.reading';
 			imp.error = null;
 			renderImport();
-			const r = await call(api.importParse, imp.text, { vaultId: imp.vaultId, ...importOpts(imp) });
+			const r = await call(api.importParse, imp.text, { vaultId: imp.vaultId, ...importOpts(imp), ...(imp.password ? { password: imp.password } : {}) });
 			if (S.imp !== imp) return;
 			imp.busy = null;
+			// the app's own encrypted export: its password first
+			if (!r.ok && (r.code === 'import_password' || (imp.password && r.code === 'wrong_password'))) {
+				imp.ask = true;
+				imp.askErr = r.code === 'wrong_password' ? VS.errorText(r, t) : '';
+				imp.password = null;
+				renderImport();
+				return;
+			}
+			imp.ask = false;
 			if (r.ok) imp.res = r;
 			else { imp.res = null; imp.text = null; imp.error = VS.errorText(r, t); }
 			renderImport();

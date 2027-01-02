@@ -284,12 +284,20 @@
       "helloOff": "Windows Hello is not turned on.",
       "helloOn": "“Stay signed in” does not work together with Windows Hello.",
       "safety": "The safety number has changed in the meantime. Close this window and compare it again.",
-      "keyCheck": "This vault has a new key. Check it first."
+      "keyCheck": "This vault has a new key. Check it first.",
+      "passwordChanged": "Your master password was changed on another device. Enter the new one.",
+      "accountGone": "Your Vault account is missing on the server. Look at the note above first.",
+      "accountBack": "Your Vault account is on the server again. The copy on this PC stays.",
+      "importPassword": "This file is encrypted. Enter the password."
     },
     "notice": {
       "conflict": "Changed on two devices at once – both versions are kept (the copy is marked “conflict”).",
-      "limit": "The vault is full – a change was not kept.",
-      "refused": "A change was refused (no right, or the vault is gone).",
+      "limit": "The vault is full – a change is waiting on this PC.",
+      "refused": "A change was not accepted and is waiting on this PC.",
+      "kept_read_only": "You may not write in “{{from}}” any more. Your change is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "kept_moved": "Your change of an entry from a vault you may only read now is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "kept_deleted": "An entry was deleted for good on another device while your change was waiting. It is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "otherVault": "another vault",
       "dismiss": "Dismiss"
     },
     "unreadable": {
@@ -1241,7 +1249,8 @@
       "askTextFiles": "Ask in person or by phone, not through GateControl. Until you agree, everything so far stays readable. You cannot save anything new on this PC until then.",
       "sure": "I have asked and know who changed the key",
       "nobody": "It was nobody",
-      "ok": "Accept key"
+      "ok": "Accept key",
+      "changed": "The key has changed once more in the meantime. Close this window and check it again."
     },
     "members": {
       "title": "Change the key of “{{ name }}”",
@@ -1264,7 +1273,109 @@
       "keep": "Enter the current one after all",
       "ok": "Create",
       "subNotes": "New notes in “{{ name }}” get it. You have not confirmed these devices here yet.",
-      "subNotesNone": "New notes in “{{ name }}” get it."
+      "subNotesNone": "New notes in “{{ name }}” get it.",
+      "where": {
+        "drive": "On the other device the number is in the Drive settings at “Safety number”.",
+        "windows": "On the other PC: in the open vault at the gear “Vault lock”.",
+        "web": "In the browser: in the open vault under “Edit notebook”.",
+        "androidNotYet": "The phone app does not show its number for notes yet. That comes with an update. Change the key only after that."
+      }
     }
+  },
+  "vaultLost": {
+    "bar": {
+      "missing": "The vault “{{ name }}” is missing on the server. Your copy on this PC is still there.",
+      "ended": "The vault “{{ name }}” no longer exists for you. Changes of yours were never sent.",
+      "taking": "“{{ name }}” is being taken over into a new vault. Some of it is still missing.",
+      "show": "View",
+      "go": "Continue"
+    },
+    "missing": {
+      "title": "“{{ name }}” is missing on the server",
+      "sub": "That happens when GateControl was put back to an older backup or the vault was deleted.",
+      "count": {
+        "one": "1 entry is still on this PC",
+        "other": "{{ count }} entries are still on this PC"
+      },
+      "text": "You can still read the copy, but not change it.",
+      "unsent": {
+        "one": "The server had not received 1 change yet, it is still there too.",
+        "other": "The server had not received {{ count }} changes yet, they are still there too."
+      },
+      "takeTitle": "Take over into a new vault",
+      "takeText": "At first the new vault belongs only to you. Then you add the others again. Agree with them: it is enough if one person does this."
+    },
+    "ended": {
+      "title": "Unsent changes from “{{ name }}”",
+      "sub": "The vault was deleted, or you are no longer a member.",
+      "count": {
+        "one": "The server never received 1 change of yours",
+        "other": "The server never received {{ count }} changes of yours"
+      },
+      "text": "Only these are still on this PC. Everything else from the vault is gone.",
+      "takeText": "The new vault belongs only to you."
+    },
+    "later": "Later",
+    "take": "Take over",
+    "taken": "Taken over into the new vault “{{ name }}”",
+    "remove": "Remove copy",
+    "cancel": "Cancel",
+    "confirm": {
+      "title": "Remove the copy of “{{ name }}”?",
+      "sub": {
+        "one": "1 entry disappears from this PC. It does not exist on the server.",
+        "other": "{{ count }} entries disappear from this PC. They do not exist on the server."
+      },
+      "sure": "I no longer need the entries or have them in another vault"
+    }
+  },
+  "vaultAccount": {
+    "bar": {
+      "none": "Your Vault account is missing on the server. Your copy on this PC is still there.",
+      "other": "The server has another Vault account for you. The entries here belong to the previous one.",
+      "show": "View"
+    },
+    "none": {
+      "title": "Your Vault account is missing on the server",
+      "sub": "That happens when GateControl was put back to an older backup or the account was deleted.",
+      "takeTitle": "Set up again",
+      "takeText": "Your personal vault goes back to the server with all its entries. Master password and recovery key stay the same. Set up emergency access again afterwards."
+    },
+    "other": {
+      "title": "The server has another Vault account",
+      "sub": "That happens when you set up Vault anew on another device.",
+      "takeTitle": "Switch to the new account",
+      "takeText": "First save your entries encrypted. Then remove the copy on this PC, unlock with the new master password and read the file under “Import”."
+    },
+    "count": {
+      "one": "1 entry is still on this PC",
+      "other": "{{ count }} entries are still on this PC"
+    },
+    "text": "You can still open and read the copy with your previous master password.",
+    "restore": "Set up again",
+    "restored": "Your Vault account is set up again",
+    "confirm": {
+      "title": "Remove the copy on this PC?",
+      "sub": {
+        "one": "1 entry disappears from this PC. This cannot be undone.",
+        "other": "{{ count }} entries disappear from this PC. This cannot be undone."
+      },
+      "sure": "I no longer need these entries"
+    },
+    "password": "Master password"
+  },
+  "vaultExport": {
+    "title": "Save entries encrypted",
+    "text": "This creates a file with all entries from this PC. It only opens with your previous master password. You can read it in this app under Vault › Import.",
+    "password": "Previous master password",
+    "go": "Save file",
+    "button": "Save encrypted …",
+    "done": {
+      "one": "1 entry saved",
+      "other": "{{ count }} entries saved"
+    },
+    "importTitle": "This file is encrypted",
+    "importText": "Enter the master password it was saved with.",
+    "importGo": "Open"
   }
 }

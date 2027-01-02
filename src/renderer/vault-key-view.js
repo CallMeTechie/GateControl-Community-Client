@@ -5,10 +5,12 @@
  *   question()  a key this PC cannot place: who made it? "Schlüssel übernehmen" only after the box was ticked;
  *               "Niemand war es" is remembered, the bar stays red.
  *   members()   a key change of a shared vault: the safety numbers of the members not compared on this PC yet.
+ *   lost()      a vault the server does not list any more: to read, into a new vault, or its copy here goes (own question).
+ *   account()   the server does not know this Vault account: set up again from the copy, or the copy goes.
  *   devices()   "Neuen Schlüssel erzeugen" in Drive / Notizen: the devices not confirmed on this PC yet, and the
  *               recovery key (typed once, or a new one).
  *
- * No box is ever ticked beforehand. Texts: vaultKey.*; styles: styles/vault.css. Names only via textContent.
+ * No box is ever ticked beforehand. Texts: vaultKey.*, vaultLost.*, vaultAccount.*; styles: styles/vault.css. Names only via textContent.
  */
 (function (root, factory) {
 	const api = factory();
@@ -119,14 +121,14 @@
 		}
 
 		/** Runs fn() with every button off; a failed answer is shown in `err` → the answer. */
-		async function send(d, err, paint, fn) {
+		async function send(d, err, paint, fn, text) {
 			err.textContent = '';
 			for (const b of Object.values(d.buttons)) b.disabled = true;
 			let r;
 			try { r = await fn(); } catch (e) { r = { ok: false, code: (e && e.code) || 'failed' }; }
 			for (const b of Object.values(d.buttons)) b.disabled = false;
 			paint();
-			if (!r || !r.ok) err.textContent = o.errorText(r || { ok: false, code: 'failed' });
+			if ((!r || !r.ok) && !(r && r.code === 'cancelled')) err.textContent = (text && text(r)) || o.errorText(r || { ok: false, code: 'failed' });
 			return r;
 		}
 
@@ -139,7 +141,7 @@
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const answer = async (deny) => {
 				if (!deny && !sure) return;
-				const r = await send(d, err, paint, () => confirm({ code: check.code, deny }));
+				const r = await send(d, err, paint, () => confirm({ code: check.code, deny }), (x) => (x && x.code === 'safety' ? t('vaultKey.question.changed') : ''));
 				if (r && r.ok) { d.close(); if (done) done(deny); }
 			};
 			const d = open({
@@ -199,6 +201,8 @@
 		function devices({ name, check, notes = false, recover, rotate, done }) {
 			const ticked = new Set();
 			const st = { text: '', fresh: false };
+			const hidden = (x) => notes && x.platform === 'android';
+			const wait = check.devices.some(hidden);
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const input = el('input', { class: 'inp vk-rk', id: `vk-r${++nid}`, type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '7KQ2-M9ZD-…' });
 			input.addEventListener('input', () => { st.text = input.value; paint(); });
@@ -212,14 +216,16 @@
 					...check.devices.map((x) => el('div', { class: 'vt-safety-box', 'data-device': x.deviceId }, [
 						el('div', null, [icon('device'), el('span', { text: x.name || t('vaultKey.devices.unnamed') })]),
 						number(x.safetyNumber),
-						tick(t('vaultKey.devices.same'), (on) => { if (on) ticked.add(x.deviceId); else ticked.delete(x.deviceId); paint(); }),
+						// where the other device shows its own number; a phone does not show it for notes yet: nothing to tick there
+						el('span', { class: 'vt-hint', text: t(`vaultKey.devices.where.${!notes ? 'drive' : hidden(x) ? 'androidNotYet' : x.platform === 'windows' ? 'windows' : 'web'}`) }),
+						hidden(x) ? null : tick(t('vaultKey.devices.same'), (on) => { if (on) ticked.add(x.deviceId); else ticked.delete(x.deviceId); paint(); }),
 					])),
-					field,
+					wait ? null : field,
 					err,
 				].filter(Boolean),
 				actions: [
-					{ id: 'later', label: t('vaultKey.cancel'), cls: 'btn-ghost', run: () => d.close() },
-					{ id: 'ok', label: t('vaultKey.devices.ok'), cls: 'btn-pri', run: async () => {
+					{ id: 'later', label: t(wait ? 'vaultKey.later' : 'vaultKey.cancel'), cls: wait ? 'btn-pri' : 'btn-ghost', run: () => d.close() },
+					...(wait ? [] : [{ id: 'ok', label: t('vaultKey.devices.ok'), cls: 'btn-pri', run: async () => {
 						if (!devicesReady(check, ticked, st)) return;
 						const r = await send(d, err, paint, async () => {
 							if (check.recovery && !st.fresh) {
@@ -231,20 +237,149 @@
 						if (r && r.ok) { d.close(); done(r); return; }
 						// another device came in between: asked again, nothing ticked
 						if (r && r.code === 'vault_devices_check' && r.check) { d.close(); devices({ name, check: r.check, notes, recover, rotate, done }); }
-					} },
+					} }]),
 				],
 			});
 			const paint = () => {
 				input.hidden = st.fresh;
 				hint.textContent = t(st.fresh ? 'vaultKey.devices.freshHint' : 'vaultKey.devices.recoveryHint');
 				swap.textContent = t(st.fresh ? 'vaultKey.devices.keep' : 'vaultKey.devices.fresh');
-				d.buttons.ok.disabled = !devicesReady(check, ticked, st);
+				if (d.buttons.ok) d.buttons.ok.disabled = !devicesReady(check, ticked, st);
 			};
 			paint();
 			return d;
 		}
 
-		return { bar: barEl, question, members, devices, close };
+		// ── A vault the server does not list any more ─────────
+
+		const plural = (key, n, p = {}) => t(`${key}.${n === 1 ? 'one' : 'other'}`, { ...p, count: n });
+
+		/** v.lost: { ended, unsent, taking } → the bar with "Ansehen" / "Fortsetzen". */
+		function lostBar(v, name, run) {
+			const kind = v.lost.taking ? 'taking' : v.lost.ended ? 'ended' : 'missing';
+			return el('div', { class: 'vt-banner vt-banner-warn vk-bar', role: 'status', 'data-lost': kind }, [
+				icon('alert'), el('span', { text: t(`vaultLost.bar.${kind}`, { name }) }), button(t(v.lost.taking ? 'vaultLost.bar.go' : 'vaultLost.bar.show'), 'btn-ghost btn-sm', run, 'vault-lost-show'),
+			]);
+		}
+
+		/** count: entries here; take() → { ok }, remove() → { ok } (only after its own question). */
+		function lost({ name, count, lost: l, take, remove, done }) {
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const k = l.ended ? 'vaultLost.ended' : 'vaultLost.missing';
+			const text = [t(`${k}.text`), !l.ended && l.unsent ? plural('vaultLost.missing.unsent', l.unsent) : ''].filter(Boolean).join(' ');
+			const d = open({
+				title: t(`${k}.title`, { name }),
+				sub: t(`${k}.sub`),
+				body: [
+					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: plural(`${k}.count`, l.ended ? l.unsent : count) }), el('span', { text })]),
+					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: t('vaultLost.missing.takeTitle') }), el('span', { text: t(`${k}.takeText`) })]),
+					err,
+				],
+				actions: [
+					{ id: 'remove', label: t('vaultLost.remove'), cls: 'btn-danger vk-left', run: () => { d.close(); removeDialog({ title: t('vaultLost.confirm.title', { name }), sub: plural('vaultLost.confirm.sub', count), sure: t('vaultLost.confirm.sure'), remove, done }); } },
+					{ id: 'later', label: t('vaultLost.later'), cls: 'btn-ghost', run: () => d.close() },
+					{ id: 'ok', label: t('vaultLost.take'), cls: 'btn-pri', run: async () => {
+						const r = await send(d, err, () => {}, take);
+						if (r && r.ok) { d.close(); if (done) done('taken'); }
+					} },
+				],
+			});
+			return d;
+		}
+
+		/** A copy here goes: asked once more, the box never ticked beforehand. */
+		function removeDialog({ title, sub, sure: label, gone = null, remove, done }) {
+			let sure = false;
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const d = open({
+				title,
+				gone,
+				sub,
+				body: [tick(label, (on) => { sure = on; paint(); }), err],
+				actions: [
+					{ id: 'later', label: t('vaultLost.cancel'), cls: 'btn-ghost', run: () => d.close() },
+					{ id: 'ok', label: t('vaultLost.remove'), cls: 'btn-danger', run: async () => {
+						if (!sure) return;
+						const r = await send(d, err, paint, remove);
+						if (r && r.ok) { d.close(); if (done) done('removed'); }
+					} },
+				],
+			});
+			const paint = () => { d.buttons.ok.disabled = !sure; };
+			paint();
+			return d;
+		}
+
+		// ── The server does not know this account ─────────────
+
+		/** gone: 'none' | 'other' (vault status().gone). */
+		function accountBar(gone, run) {
+			return el('div', { class: 'vt-banner vt-banner-warn vk-bar', role: 'status', 'data-gone': gone }, [
+				icon('alert'), el('span', { text: t(`vaultAccount.bar.${gone}`) }), button(t('vaultAccount.bar.show'), 'btn-ghost btn-sm', run, 'vault-gone-show'),
+			]);
+		}
+
+		/** The entries as an encrypted file: save(password) → { ok, count }; then() opens what was there before. */
+		function exportDialog({ gone = null, save, done, then }) {
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const input = el('input', { class: 'inp', type: 'password', id: `vk-p${++nid}`, autocomplete: 'off' });
+			const go = async () => {
+				if (!input.value) return;
+				const r = await send(d, err, paint, () => save(input.value));
+				if (r && r.ok) { input.value = ''; d.close(); if (done) done(plural('vaultExport.done', r.count)); if (then) then(); }
+			};
+			input.addEventListener('input', () => { err.textContent = ''; paint(); });
+			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+			const d = open({
+				gone,
+				title: t('vaultExport.title'),
+				sub: t('vaultExport.text'),
+				body: [el('div', { class: 'field' }, [el('label', { for: input.id, text: t('vaultExport.password') }), input]), err],
+				actions: [
+					{ id: 'later', label: t('vaultLost.cancel'), cls: 'btn-ghost', run: () => { d.close(); if (then) then(); } },
+					{ id: 'ok', label: t('vaultExport.go'), cls: 'btn-pri', run: go },
+				],
+			});
+			const paint = () => { d.buttons.ok.disabled = !input.value; };
+			paint();
+			return d;
+		}
+
+		/** restore(password) → { ok } (gone 'none'), save(password) (the encrypted file), remove() → { ok } (only after its own question). */
+		function account(a) {
+			const { gone, count, restore, save, remove, done } = a;
+			const err = el('div', { class: 'vt-err', role: 'alert' });
+			const input = el('input', { class: 'inp', type: 'password', id: `vk-p${++nid}`, autocomplete: 'off' });
+			input.addEventListener('input', () => { err.textContent = ''; paint(); });
+			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') again(); });
+			const again = async () => {
+				if (gone !== 'none' || !input.value) return;
+				const r = await send(d, err, paint, () => restore(input.value));
+				if (r && r.ok) { input.value = ''; d.close(); if (done) done('restored'); }
+			};
+			const d = open({
+				gone, // (the page closes it when the server's answer about the account changes)
+				title: t(`vaultAccount.${gone}.title`),
+				sub: t(`vaultAccount.${gone}.sub`),
+				body: [
+					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: plural('vaultAccount.count', count) }), el('span', { text: t('vaultAccount.text') })]),
+					el('div', { class: 'vt-note vt-note-neutral' }, [el('b', { text: t(`vaultAccount.${gone}.takeTitle`) }), el('span', { text: t(`vaultAccount.${gone}.takeText`) })]),
+					...(gone === 'none' ? [el('div', { class: 'field' }, [el('label', { for: input.id, text: t('vaultAccount.password') }), input])] : []),
+					err,
+				],
+				actions: [
+					{ id: 'remove', label: t('vaultLost.remove'), cls: 'btn-danger vk-left', run: () => { d.close(); removeDialog({ title: t('vaultAccount.confirm.title'), sub: plural('vaultAccount.confirm.sub', count), sure: t('vaultAccount.confirm.sure'), gone, remove, done }); } },
+					{ id: 'later', label: t('vaultLost.later'), cls: 'btn-ghost', run: () => d.close() },
+					...(gone === 'other' ? [{ id: 'save', label: t('vaultExport.button'), cls: 'btn-pri', run: () => { d.close(); exportDialog({ gone, save, done: (x) => { if (done) done('saved', x); }, then: () => account(a) }); } }] : []),
+					...(gone === 'none' ? [{ id: 'ok', label: t('vaultAccount.restore'), cls: 'btn-pri', run: again }] : []),
+				],
+			});
+			const paint = () => { if (d.buttons.ok) d.buttons.ok.disabled = !input.value; };
+			paint();
+			return d;
+		}
+
+		return { bar: barEl, question, members, devices, lostBar, lost, accountBar, account, close };
 	}
 
 	return { bar, devicesReady, create };

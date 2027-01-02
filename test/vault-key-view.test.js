@@ -108,6 +108,7 @@ describe('a new key of a vault (vault-key-view.js)', () => {
       },
       done: (r) => { done = r; },
     });
+    assert.ok(scrim().all().some((n) => n.textContent.includes('in den Drive-Einstellungen bei „Sicherheitszahl“')), 'where to find it there');
     await tick(boxes()[0]);
     assert.equal(btn('ok').disabled, true);
     const input = scrim().find('input').find((i) => i.attrs.type === 'text');
@@ -120,5 +121,55 @@ describe('a new key of a vault (vault-key-view.js)', () => {
     await btn('ok').fire('click');
     assert.deepEqual(calls, [['recover', key], ['rotate', ['a'], false], ['rotate', ['a', 'b'], false]]);
     assert.deepEqual(done, { ok: true });
+  });
+
+  it('a vault missing on the server, and an account it does not know: the copy goes only after its own box', async () => {
+    assert.equal(view.lostBar({ lost: { ended: false, taking: false } }, 'Familie', () => {}).attrs['data-lost'], 'missing');
+    assert.equal(view.lostBar({ lost: { ended: true, taking: false } }, 'Familie', () => {}).attrs['data-lost'], 'ended');
+    const calls = [];
+    const take = async () => { calls.push('take'); return { ok: false, code: 'network' }; };
+    const remove = async () => { calls.push('remove'); return { ok: true }; };
+    view.lost({ name: 'Familie', count: 14, lost: { ended: false, unsent: 2 }, take, remove });
+    assert.ok(scrim().all().some((n) => n.textContent.includes('2 Änderungen hatte der Server noch nicht bekommen')));
+    await btn('ok').fire('click');
+    assert.ok(scrim().all().some((n) => n.textContent === 'Fehler network'), 'stays open');
+    await btn('remove').fire('click');
+    assert.deepEqual(boxes().map((b) => b.checked), [false]);
+    assert.equal(btn('ok').disabled, true);
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take']);
+    await tick(boxes()[0]);
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take', 'remove']);
+    view.account({ gone: 'other', count: 1, restore: take, remove });
+    assert.equal(btn('ok'), undefined);
+    await btn('save').fire('click');
+    assert.equal(btn('ok').disabled, true, 'a password first');
+    await btn('later').fire('click');
+    assert.ok(btn('save'), 'back where it was');
+    await btn('remove').fire('click');
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take', 'remove']);
+    await btn('later').fire('click');
+    view.account({ gone: 'none', count: 1, restore: async (pw) => { calls.push('restore', pw); return { ok: true }; }, remove });
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take', 'remove'], 'the password first');
+    const pw = scrim().find('input').find((i) => i.attrs.type === 'password');
+    pw.value = 'geheim';
+    await pw.fire('input');
+    await btn('ok').fire('click');
+    assert.deepEqual(calls, ['take', 'remove', 'restore', 'geheim']);
+  });
+
+  it('a phone in a notebook does not show its number yet: nothing to tick, only „Später“', () => {
+    const check = { devices: [{ deviceId: 'a', name: 'Kims Handy', platform: 'android', safetyNumber: '1 2 3 4' }, { deviceId: 'b', name: 'Büro-PC', platform: 'windows', safetyNumber: '5 6 7 8' }], recovery: true };
+    view.devices({ name: 'Versicherungen', check, notes: true, recover: async () => { throw new Error('no'); }, rotate: async () => { throw new Error('no'); }, done() {} });
+    assert.equal(btn('ok'), undefined);
+    assert.equal(btn('later').textContent, 'Später');
+    assert.equal(boxes().length, 1);
+    assert.ok(scrim().all().some((n) => n.textContent.includes('zeigt ihre Nummer für Notizen noch nicht')));
+    // in Drive the phone shows it: as before
+    view.devices({ name: 'Dokumente', check, recover: async () => ({ ok: true }), rotate: async () => ({ ok: true }), done() {} });
+    assert.deepEqual([boxes().length, btn('ok').disabled], [2, true]);
   });
 });
