@@ -287,12 +287,13 @@
       "keyCheck": "Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst.",
       "passwordChanged": "Dein Hauptpasswort wurde auf einem anderen Gerät geändert. Gib das neue ein.",
       "accountGone": "Auf dem Server fehlt dein Vault-Konto. Sieh dir zuerst den Hinweis oben an.",
+      "accountBack": "Dein Vault-Konto ist wieder auf dem Server. Die Kopie auf diesem PC bleibt.",
       "importPassword": "Diese Datei ist verschlüsselt. Gib das Passwort ein."
     },
     "notice": {
       "conflict": "Auf zwei Geräten gleichzeitig geändert – beide Fassungen bleiben erhalten (die Kopie ist als „Konflikt“ markiert).",
-      "limit": "Der Tresor ist voll – eine Änderung wurde nicht gespeichert.",
-      "refused": "Eine Änderung wurde abgelehnt (keine Berechtigung oder der Tresor ist nicht mehr da).",
+      "limit": "Der Tresor ist voll – eine Änderung wartet auf diesem PC.",
+      "refused": "Eine Änderung wurde nicht angenommen (keine Berechtigung mehr oder der Eintrag wurde gelöscht). Deine Fassung bleibt erhalten, als Kopie „(Konflikt)“.",
       "dismiss": "Ausblenden"
     },
     "unreadable": {

@@ -287,12 +287,13 @@
       "keyCheck": "This vault has a new key. Check it first.",
       "passwordChanged": "Your master password was changed on another device. Enter the new one.",
       "accountGone": "Your Vault account is missing on the server. Look at the note above first.",
+      "accountBack": "Your Vault account is on the server again. The copy on this PC stays.",
       "importPassword": "This file is encrypted. Enter the password."
     },
     "notice": {
       "conflict": "Changed on two devices at once – both versions are kept (the copy is marked “conflict”).",
-      "limit": "The vault is full – a change was not kept.",
-      "refused": "A change was refused (no right, or the vault is gone).",
+      "limit": "The vault is full – a change is waiting on this PC.",
+      "refused": "A change was not accepted (no right any more, or the entry was deleted). Your version is kept as a copy “(conflict)”.",
       "dismiss": "Dismiss"
     },
     "unreadable": {

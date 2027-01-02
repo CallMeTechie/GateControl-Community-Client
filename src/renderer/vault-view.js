@@ -404,7 +404,7 @@
 			const was = S.status;
 			S.status = st;
 			// a dialog about the missing account: the server's answer is another one now, what it says does not hold any more
-			if (dlg && dlg.gone && dlg.gone !== st.gone) closeDialog();
+			if (dlg && dlg.gone && dlg.gone !== st.gone) { closeDialog(); if (!st.gone && !restoring) toast(t('vault.err.accountBack'), 'info'); }
 			if (typeof o.onStatus === 'function') { try { o.onStatus(st); } catch { /* app */ } }
 			if (was && was.unlocked && !st.unlocked) wipe();
 			if (!st.unlocked) S.dataRev = null;
@@ -1196,12 +1196,13 @@
 		}
 
 		/** „Ansehen“: the server does not know this account (status().gone). */
+		let restoring = false; // (set up again from here: its own message follows)
 		function accountDialog() {
 			const gone = S.status && S.status.gone;
 			if (!gone) return;
 			keyView.account({
 				gone, count: S.entries.length,
-				restore: (pw) => call(api.accountRestore, pw), save: (pw) => call(api.exportEncrypted, pw), remove: () => call(api.copyDrop, true),
+				restore: async (pw) => { restoring = true; try { return await call(api.accountRestore, pw); } finally { restoring = false; } }, save: (pw) => call(api.exportEncrypted, pw), remove: () => call(api.copyDrop, true),
 				done: (what, text) => { if (what === 'restored') toast(t('vaultAccount.restored'), 'success'); if (what === 'saved') toast(text, 'success'); refreshStatus(); },
 			});
 		}

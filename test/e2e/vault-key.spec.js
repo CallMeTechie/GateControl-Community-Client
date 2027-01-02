@@ -190,6 +190,7 @@ test.describe('a new key of a vault', () => {
     for (const [k, v] of acc) srv.accounts.set(k, v);
     await page.evaluate(() => window.gatecontrol.vault.sync());
     await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('.toast', { hasText: 'wieder auf dem Server' })).toBeVisible();
     await expect(bar).toHaveCount(0);
     await expect(page.locator('#vault-list')).toContainText('Eigenes');
     srv.accounts.clear(); srv.vaults.clear(); srv.items.clear();
