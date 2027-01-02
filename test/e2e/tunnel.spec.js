@@ -529,6 +529,15 @@ test.describe('connect and disconnect', () => {
     }
   });
 
+  test('the start fails, unblocked, and the other app goes on blocking: that is said', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const seen = one.events().length;
+    const broken = await launchApp({ again: one.dir, state: { startFails: true, askAnswer: 0, otherBlocks: true }, window: false });
+    expect(await broken.exited).toBe(1);
+    expect(one.events().slice(seen).filter((e) => /^dialog/.test(e.type))).toMatchObject([{ type: 'dialog.ask' }, { type: 'dialog.error', content: expect.stringMatching(/GateControl Pro (sperrt das Internet weiter|goes on blocking)/) }]);
+  });
+
   test('the firewall does not answer at the start: the window comes all the same', async ({ launchApp, mock }) => {
     test.setTimeout(90000);
     const one = await up(launchApp, mock, { killSwitch: true });

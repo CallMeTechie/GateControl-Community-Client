@@ -1366,6 +1366,7 @@ const startGuard = createStartGuard({
 		const ks = killSwitch || new KillSwitchControl(createSystem({ log, edition: 'community' }).killSwitch);
 		await ks.recoverStaleState({ keepActive: false });
 		await ks.disable();
+		if (ks.why === OTHER) dialog.showErrorBox('GateControl Community', t('ui.killswitch.otherBlocks')); // die andere App sperrt weiter
 		return 'free';
 	},
 	tell: ({ err, internet }) => dialog.showErrorBox(t('ui.start.failed'), `${err.message}\n\n${t(`ui.start.internet.${internet}`)}\n\n${t('ui.start.again')}`),

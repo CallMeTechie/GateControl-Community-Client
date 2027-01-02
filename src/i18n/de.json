@@ -359,6 +359,10 @@
       "otherVault": "anderer Tresor",
       "dismiss": "Ausblenden"
     },
+    "stuck": {
+      "one": "{{ count }} Änderung lässt sich nicht mehr öffnen und wird nicht gesendet. Sie bleibt auf diesem PC.",
+      "other": "{{ count }} Änderungen lassen sich nicht mehr öffnen und werden nicht gesendet. Sie bleiben auf diesem PC."
+    },
     "unreadable": {
       "one": "{{ count }} Eintrag ließ sich nicht öffnen.",
       "other": "{{ count }} Einträge ließen sich nicht öffnen."
@@ -1373,10 +1377,10 @@
       "subNotes": "Neue Notizen in „{{ name }}“ bekommen ihn. Diese Geräte hast du hier noch nicht bestätigt.",
       "subNotesNone": "Neue Notizen in „{{ name }}“ bekommen ihn.",
       "where": {
-        "drive": "Auf dem anderen Gerät steht die Nummer in den Drive-Einstellungen bei „Sicherheitszahl“.",
+        "drive": "Auf dem anderen Gerät steht die Nummer in den Drive-Einstellungen bei „Sicherheitsnummer“ (in älteren Versionen „Sicherheitszahl“).",
         "windows": "Am anderen PC: im geöffneten Tresor beim Zahnrad „Tresor-Sperre“.",
         "web": "Im Browser: im geöffneten Tresor unter „Notizbuch bearbeiten“.",
-        "androidNotYet": "Die App am Handy zeigt ihre Nummer für Notizen noch nicht. Das kommt mit einem Update. Wechsle den Schlüssel erst danach."
+        "android": "Am Handy: das Tresor-Notizbuch öffnen, dann in seinem Menü bei „Sicherheitsnummer“. Fehlt der Punkt, aktualisiere dort zuerst die App."
       }
     }
   },

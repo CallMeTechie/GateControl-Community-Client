@@ -136,7 +136,7 @@ describe('a new key of a vault (vault-key-view.js)', () => {
       },
       done: (r) => { done = r; },
     });
-    assert.ok(scrim().all().some((n) => n.textContent.includes('in den Drive-Einstellungen bei „Sicherheitszahl“')), 'where to find it there');
+    assert.ok(scrim().all().some((n) => n.textContent.includes('in den Drive-Einstellungen bei „Sicherheitsnummer“')), 'where to find it there');
     await tick(boxes()[0]);
     assert.equal(btn('ok').disabled, true);
     const input = scrim().find('input').find((i) => i.attrs.type === 'text');
@@ -189,15 +189,13 @@ describe('a new key of a vault (vault-key-view.js)', () => {
     assert.deepEqual(calls, ['take', 'remove', 'restore', 'geheim']);
   });
 
-  it('a phone in a notebook does not show its number yet: nothing to tick, only „Später“', () => {
+  it('a phone is compared like the others, and it is said where it shows its number', () => {
     const check = { devices: [{ deviceId: 'a', name: 'Kims Handy', platform: 'android', safetyNumber: '1 2 3 4' }, { deviceId: 'b', name: 'Büro-PC', platform: 'windows', safetyNumber: '5 6 7 8' }], recovery: true };
-    view.devices({ name: 'Versicherungen', check, notes: true, recover: async () => { throw new Error('no'); }, rotate: async () => { throw new Error('no'); }, done() {} });
-    assert.equal(btn('ok'), undefined);
-    assert.equal(btn('later').textContent, 'Später');
-    assert.equal(boxes().length, 1);
-    assert.ok(scrim().all().some((n) => n.textContent.includes('zeigt ihre Nummer für Notizen noch nicht')));
-    // in Drive the phone shows it: as before
+    view.devices({ name: 'Versicherungen', check, notes: true, recover: async () => ({ ok: true }), rotate: async () => ({ ok: true }), done() {} });
+    assert.deepEqual([boxes().length, btn('ok').disabled], [2, true]);
+    assert.ok(scrim().all().some((n) => n.textContent.startsWith('Am Handy: ')));
     view.devices({ name: 'Dokumente', check, recover: async () => ({ ok: true }), rotate: async () => ({ ok: true }), done() {} });
     assert.deepEqual([boxes().length, btn('ok').disabled], [2, true]);
+    assert.ok(!scrim().all().some((n) => n.textContent.startsWith('Am Handy: ')));
   });
 });

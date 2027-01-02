@@ -249,6 +249,24 @@ test.describe('a package without a key', () => {
     await expect(page.locator('#vault-recovery-key span')).toHaveCount(14);
   });
 
+  test('the unlock page: what is typed stays when the answer about Windows Hello comes', async ({ launchApp, mock }) => {
+    mock.setVault();
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await setupVault(page);
+    await page.locator('#vault-lock').click();
+    await page.locator('#vault-unlock-pw').fill(MASTER);
+    const old = await page.locator('#vault-unlock-pw').elementHandle();
+    const st = await page.evaluate(() => window.gatecontrol.vault.status());
+    await app.evaluate(({ BrowserWindow }, state) => {
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('vault:state', state);
+    }, { ...(st.status || st), hello: true, helloAvailable: false, helloReason: 'not_set_up' });
+    await expect.poll(() => old.evaluate((n) => n.isConnected)).toBe(false);
+    await expect(page.locator('#vault-unlock-pw')).toHaveValue(MASTER);
+    await expect(page.locator('#vault-unlock-pw')).toBeFocused();
+    expect(await old.evaluate((n) => n.value)).toBe('');
+  });
+
   test('after a recovery: the new password and recovery key count once the key is kept; a lock before that leaves the old ones', async ({ launchApp, mock }) => {
     const v = mock.setVault();
     const { page } = await launchApp();

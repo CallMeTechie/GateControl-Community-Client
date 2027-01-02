@@ -215,8 +215,6 @@
 		function devices({ name, check, notes = false, recover, rotate, done }) {
 			const ticked = new Set();
 			const st = { text: '', fresh: false };
-			const hidden = (x) => notes && x.platform === 'android';
-			const wait = check.devices.some(hidden);
 			const err = el('div', { class: 'vt-err', role: 'alert' });
 			const input = el('input', { class: 'inp vk-rk', id: `vk-r${++nid}`, type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '7KQ2-M9ZD-…' });
 			input.addEventListener('input', () => { st.text = input.value; paint(); });
@@ -230,16 +228,16 @@
 					...check.devices.map((x) => el('div', { class: 'vt-safety-box', 'data-device': x.deviceId }, [
 						el('div', null, [icon('device'), el('span', { text: x.name || t('vaultKey.devices.unnamed') })]),
 						number(x.safetyNumber),
-						// where the other device shows its own number; a phone does not show it for notes yet: nothing to tick there
-						el('span', { class: 'vt-hint', text: t(`vaultKey.devices.where.${!notes ? 'drive' : hidden(x) ? 'androidNotYet' : x.platform === 'windows' ? 'windows' : 'web'}`) }),
-						hidden(x) ? null : tick(t('vaultKey.devices.same'), (on) => { if (on) ticked.add(x.deviceId); else ticked.delete(x.deviceId); paint(); }),
+						// where the other device shows its own number
+						el('span', { class: 'vt-hint', text: t(`vaultKey.devices.where.${!notes ? 'drive' : ['windows', 'android'].includes(x.platform) ? x.platform : 'web'}`) }),
+						tick(t('vaultKey.devices.same'), (on) => { if (on) ticked.add(x.deviceId); else ticked.delete(x.deviceId); paint(); }),
 					])),
-					wait ? null : field,
+					field,
 					err,
 				].filter(Boolean),
 				actions: [
-					{ id: 'later', label: t(wait ? 'vaultKey.later' : 'vaultKey.cancel'), cls: wait ? 'btn-pri' : 'btn-ghost', run: () => d.close() },
-					...(wait ? [] : [{ id: 'ok', label: t('vaultKey.devices.ok'), cls: 'btn-pri', run: async () => {
+					{ id: 'later', label: t('vaultKey.cancel'), cls: 'btn-ghost', run: () => d.close() },
+					{ id: 'ok', label: t('vaultKey.devices.ok'), cls: 'btn-pri', run: async () => {
 						if (!devicesReady(check, ticked, st)) return;
 						const r = await send(d, err, paint, async () => {
 							if (check.recovery && !st.fresh) {
@@ -251,7 +249,7 @@
 						if (r && r.ok) { d.close(); done(r); return; }
 						// another device came in between: asked again, nothing ticked
 						if (r && r.code === 'vault_devices_check' && r.check) { d.close(); devices({ name, check: r.check, notes, recover, rotate, done }); }
-					} }]),
+					} },
 				],
 			});
 			const paint = () => {
