@@ -359,6 +359,10 @@
       "otherVault": "anderer Tresor",
       "dismiss": "Ausblenden"
     },
+    "stuck": {
+      "one": "{{ count }} Änderung lässt sich nicht mehr öffnen und wird nicht gesendet. Sie bleibt auf diesem PC.",
+      "other": "{{ count }} Änderungen lassen sich nicht mehr öffnen und werden nicht gesendet. Sie bleiben auf diesem PC."
+    },
     "unreadable": {
       "one": "{{ count }} Eintrag ließ sich nicht öffnen.",
       "other": "{{ count }} Einträge ließen sich nicht öffnen."

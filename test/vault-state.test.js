@@ -612,7 +612,7 @@ describe('page wiring', () => {
     for (const s of ['weak', 'fair', 'strong', 'very_strong']) keys.add(`vault.strength.${s}`);
     for (const s of ['conflict', 'limit', 'refused']) keys.add(`vault.notice.${s}`);
     for (const s of ['favorites', 'all']) keys.add(`vault.section.${s}`);
-    for (const p of ['vault.head.entries', 'vault.head.vaults', 'vault.head.pending', 'vault.unreadable', 'vault.em.hours', 'vault.em.days', 'vault.import.found',
+    for (const p of ['vault.head.entries', 'vault.head.vaults', 'vault.head.pending', 'vault.unreadable', 'vault.stuck', 'vault.em.hours', 'vault.em.days', 'vault.import.found',
       'vault.import.logins', 'vault.import.totp', 'vault.import.notes', 'vault.import.cards', 'vault.import.dupes', 'vault.import.button', 'vault.import.done',
       'vault.settings.autoLockAfter', 'vault.vaults.members', ...APIKEY_PLURALS]) { keys.add(`${p}.one`); keys.add(`${p}.other`); }
     for (const k of ['kbdEnter', 'kbdB', 'kbdT', 'kbdO', 'password', 'username', 'totp', 'url']) keys.add(`vault.quick.${k}`);
@@ -627,7 +627,7 @@ describe('page wiring', () => {
     // errorText table
     const state = read('src', 'renderer', 'vault-state.js');
     for (const m of state.matchAll(/'(vault\.(?:err|import|hello(?:\.reason)?)\.[A-Za-z]+)'/g)) keys.add(m[1]);
-    const plurals = new Set(['vault.head.entries', 'vault.head.vaults', 'vault.head.pending', 'vault.unreadable', 'vault.em.hours', 'vault.em.days', 'vault.import.found', 'vault.import.logins', 'vault.import.totp', 'vault.import.notes', 'vault.import.cards', 'vault.import.dupes', 'vault.import.button', 'vault.import.done', 'vault.settings.autoLockAfter', 'vault.vaults.members', ...APIKEY_PLURALS]);
+    const plurals = new Set(['vault.head.entries', 'vault.head.vaults', 'vault.head.pending', 'vault.unreadable', 'vault.stuck', 'vault.em.hours', 'vault.em.days', 'vault.import.found', 'vault.import.logins', 'vault.import.totp', 'vault.import.notes', 'vault.import.cards', 'vault.import.dupes', 'vault.import.button', 'vault.import.done', 'vault.settings.autoLockAfter', 'vault.vaults.members', ...APIKEY_PLURALS]);
     assert.ok(keys.size > 200, `only ${keys.size} keys found`);
     for (const k of keys) {
       if (plurals.has(k)) continue;

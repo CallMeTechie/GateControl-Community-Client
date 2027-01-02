@@ -359,6 +359,10 @@
       "otherVault": "another vault",
       "dismiss": "Dismiss"
     },
+    "stuck": {
+      "one": "{{ count }} change can no longer be opened and is not sent. It stays on this PC.",
+      "other": "{{ count }} changes can no longer be opened and are not sent. They stay on this PC."
+    },
     "unreadable": {
       "one": "{{ count }} entry could not be opened.",
       "other": "{{ count }} entries could not be opened."

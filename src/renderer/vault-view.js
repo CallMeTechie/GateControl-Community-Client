@@ -1314,6 +1314,7 @@
 					btn('btn-ghost btn-sm', t('vault.apikey.notes.dismiss'), () => { S.notesHidden = true; renderHead(); }),
 				]));
 			}
+			if (S.status && S.status.stuck > 0) refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status' }, [icon('alert', 16), el('span', { text: VS.plural(t, 'vault.stuck', S.status.stuck) })]));
 			if (S.unreadable > 0) refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-info', role: 'status' }, [icon('alert', 16), el('span', { text: VS.plural(t, 'vault.unreadable', S.unreadable) })]));
 			if (S.listErr) refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status' }, [icon('cloudOff', 16), el('span', { text: VS.errorText(S.listErr, t) }), btn('btn-ghost btn-sm', t('vault.retry'), () => loadData())]));
 		}
